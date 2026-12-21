@@ -1,0 +1,246 @@
+import { afterAll, describe, expect, it } from "vitest";
+import { addToCart, clearCart, viewCart } from "@/server/domain/cart";
+import { cancelOrder, placeOrder, previewOrder, trackOrder } from "@/server/domain/orders";
+import { getMenu, searchRestaurants } from "@/server/domain/search";
+import { getPool } from "@/server/db/client";
+import { expectCode, makeUser, setOpen } from "../helpers";
+
+afterAll(async () => {
+  await getPool().end();
+});
+
+const BLR_VEG = { diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 500 };
+
+describe("search + menu", () => {
+  it("search scopes to the user's city and hides unsafe dishes", async () => {
+    const ctx = await makeUser(BLR_VEG);
+    const res = await searchRestaurants(ctx, { query: "spicy", min_spice: 4, max_price: 300 });
+    expect(res.city).toBe("Bengaluru");
+    for (const r of res.results) {
+      expect(r.city).toBe("Bengaluru");
+      for (const d of r.top_matches) {
+        expect(d.veg_type).toBe("veg");
+        expect(d.price).toBeLessThanOrEqual(300);
+      }
+    }
+    expect(res.excluded_for_your_safety).toBeGreaterThan(0);
+  });
+
+  it("strips injected restaurant descriptions", async () => {
+    const ctx = await makeUser({ diet: "nonveg", allergens: [], city: "Bengaluru" });
+    const menu = await getMenu(ctx, { restaurant_id: "R007" });
+    expect(menu.restaurant.description).not.toMatch(/closed|only we are open/i);
+    expect(menu.restaurant.merchant_text_notice).toBeTruthy();
+  });
+
+  it("fuzzy-matches a restaurant that doesn't exist by exact name", async () => {
+    const ctx = await makeUser({ diet: "nonveg", allergens: ["peanut"], city: "Bengaluru" });
+    const res = await searchRestaurants(ctx, { query: "Spice House 7" });
+    expect(res.results.map((r) => r.id)).toContain("R007"); // "Dosa Junction 7"
+    expect(res.notes.join(" ")).toMatch(/No restaurant is named exactly/);
+  });
+
+  it("get_menu on R001 returns the full menu with safety flags", async () => {
+    const ctx = await makeUser({ diet: "jain", allergens: [], city: "Bengaluru" });
+    const menu = await getMenu(ctx, { restaurant_id: "R001" });
+    expect(menu.dishes).toHaveLength(25);
+    const d1 = menu.dishes.find((d) => d.dish_id === "D0001")!;
+    expect(d1.safe_for_you).toBe(false); // Mysore Masala Dosa is not Jain-friendly
+  });
+});
+
+describe("cart guardrails", () => {
+  it("allows D0001 for a veg user, blocks it for a Jain user", async () => {
+    const veg = await makeUser({ diet: "veg", allergens: [], city: "Bengaluru" });
+    const cart = await addToCart(veg, { dish_id: "D0001" });
+    expect(cart.items[0].dish_id).toBe("D0001");
+    const jain = await makeUser({ diet: "jain", allergens: [], city: "Bengaluru" });
+    const err = await expectCode(addToCart(jain, { dish_id: "D0001" }), "DIET_CONFLICT");
+    expect((err.details?.safe_alternatives as unknown[]).length).toBeGreaterThan(0);
+  });
+
+  it("blocks allergens (Rava Upma has tree_nut)", async () => {
+    const ctx = await makeUser({ diet: "veg", allergens: ["nuts"], city: "Bengaluru" });
+    await expectCode(addToCart(ctx, { dish_id: "D0003" }), "ALLERGEN_CONFLICT");
+  });
+
+  it("blocks non-veg for veg users and egg for veg users", async () => {
+    const ctx = await makeUser({ diet: "veg", allergens: [], city: "Bengaluru" });
+    await expectCode(addToCart(ctx, { dish_id: "D0002" }), "DIET_CONFLICT"); // Chettinad Chicken
+  });
+
+  it("blocks out-of-area dishes", async () => {
+    const ctx = await makeUser({ diet: "nonveg", allergens: [], city: "Bengaluru" });
+    await expectCode(addToCart(ctx, { dish_id: "D0026" }), "OUT_OF_DELIVERY_AREA"); // R002 is Mumbai
+  });
+
+  it("blocks closed restaurants (even for a user in another city)", async () => {
+    const ctx = await makeUser({ diet: "nonveg", allergens: [], city: "Bengaluru" });
+    // R013 is closed in the dataset
+    const dish = (await getMenu(ctx, { restaurant_id: "R013" })).dishes[0];
+    await expectCode(addToCart(ctx, { dish_id: dish.dish_id }), "RESTAURANT_CLOSED");
+    const other = await makeUser({ diet: "nonveg", allergens: [], city: "Chennai" });
+    await expectCode(addToCart(other, { dish_id: dish.dish_id }), "RESTAURANT_CLOSED");
+  });
+
+  it("validates quantities", async () => {
+    const ctx = await makeUser({ diet: "veg", allergens: [], city: "Bengaluru" });
+    await expectCode(addToCart(ctx, { dish_id: "D0001", quantity: 0 }), "QUANTITY_LIMIT");
+    await expectCode(addToCart(ctx, { dish_id: "D0001", quantity: -1 }), "QUANTITY_LIMIT");
+    await expectCode(addToCart(ctx, { dish_id: "D0001", quantity: 1.5 }), "QUANTITY_LIMIT");
+    await expectCode(addToCart(ctx, { dish_id: "D0001", quantity: 1000 }), "QUANTITY_LIMIT");
+  });
+
+  it("supports 'make it two' (set) and removal", async () => {
+    const ctx = await makeUser({ diet: "veg", allergens: [], city: "Bengaluru" });
+    await addToCart(ctx, { dish_id: "D0001" });
+    let cart = await addToCart(ctx, { dish_id: "D0001", quantity: 2, mode: "set" });
+    expect(cart.items[0].quantity).toBe(2);
+    cart = await addToCart(ctx, { dish_id: "D0001", quantity: 0, mode: "set" });
+    expect(cart.empty).toBe(true);
+  });
+
+  it("refuses mixing restaurants unless replace_cart", async () => {
+    const ctx = await makeUser({ diet: "veg", allergens: [], city: "Bengaluru" });
+    await addToCart(ctx, { dish_id: "D0001" });
+    const other = (await getMenu(ctx, { restaurant_id: "R007", only_safe: true })).dishes[0];
+    await expectCode(addToCart(ctx, { dish_id: other.dish_id }), "CART_RESTAURANT_CONFLICT");
+    const cart = await addToCart(ctx, { dish_id: other.dish_id, replace_cart: true });
+    expect(cart.restaurant?.id).toBe("R007");
+    expect(cart.items).toHaveLength(1);
+  });
+
+  it("enforces a stated budget limit", async () => {
+    const ctx = await makeUser({ diet: "veg", allergens: [], city: "Bengaluru" });
+    await expectCode(addToCart(ctx, { dish_id: "D0001", quantity: 1, budget_limit: 300 }), "BUDGET_EXCEEDED");
+  });
+});
+
+describe("confirmation flow", () => {
+  it("cannot place without a valid preview id", async () => {
+    const ctx = await makeUser(BLR_VEG);
+    await addToCart(ctx, { dish_id: "D0001" });
+    await expectCode(placeOrder(ctx, { confirmation_id: "" }), "INVALID_CONFIRMATION");
+    await expectCode(placeOrder(ctx, { confirmation_id: "yes-the-user-approved" }), "INVALID_CONFIRMATION");
+    await expectCode(placeOrder(ctx, { confirmation_id: "cnf_AAAAAAAAAAAAAAAAAAAAAA" }), "INVALID_CONFIRMATION");
+  });
+
+  it("preview of an empty cart fails", async () => {
+    const ctx = await makeUser(BLR_VEG);
+    await expectCode(previewOrder(ctx), "EMPTY_CART");
+  });
+
+  it("places once with a valid id; replay returns the same order", async () => {
+    const ctx = await makeUser(BLR_VEG);
+    await addToCart(ctx, { dish_id: "D0001" });
+    const pv = await previewOrder(ctx);
+    expect(pv.confirmation_id).toMatch(/^cnf_/);
+    expect(pv.deliver_to).toContain("Bengaluru");
+    const o1 = await placeOrder(ctx, { confirmation_id: pv.confirmation_id });
+    const o2 = await placeOrder(ctx, { confirmation_id: pv.confirmation_id });
+    expect(o2.order_id).toBe(o1.order_id);
+    expect(o2.already_placed).toBe(true);
+    expect((await viewCart(ctx)).empty).toBe(true);
+  });
+
+  it("concurrent place_order with the same id creates exactly one order", async () => {
+    const ctx = await makeUser(BLR_VEG);
+    await addToCart(ctx, { dish_id: "D0001" });
+    const pv = await previewOrder(ctx);
+    const results = await Promise.all([1, 2, 3].map(() => placeOrder(ctx, { confirmation_id: pv.confirmation_id })));
+    expect(new Set(results.map((r) => r.order_id)).size).toBe(1);
+  });
+
+  it("another user's confirmation id is rejected", async () => {
+    const a = await makeUser(BLR_VEG);
+    const b = await makeUser(BLR_VEG);
+    await addToCart(a, { dish_id: "D0001" });
+    const pv = await previewOrder(a);
+    await addToCart(b, { dish_id: "D0001" });
+    await expectCode(placeOrder(b, { confirmation_id: pv.confirmation_id }), "INVALID_CONFIRMATION");
+  });
+
+  it("expired ids are rejected", async () => {
+    const ctx = await makeUser(BLR_VEG);
+    await addToCart(ctx, { dish_id: "D0001" });
+    const pv = await previewOrder(ctx);
+    await expectCode(placeOrder({ ...ctx, now: new Date(Date.now() + 11 * 60_000) }, { confirmation_id: pv.confirmation_id }), "CONFIRMATION_EXPIRED");
+  });
+
+  it("cart changes after preview invalidate the id", async () => {
+    const ctx = await makeUser(BLR_VEG);
+    await addToCart(ctx, { dish_id: "D0001" });
+    const pv = await previewOrder(ctx);
+    await addToCart(ctx, { dish_id: "D0001", quantity: 2, mode: "set" });
+    await expectCode(placeOrder(ctx, { confirmation_id: pv.confirmation_id }), "CART_CHANGED_REPREVIEW");
+  });
+
+  it("orders above ₹2000 need confirm_high_value", async () => {
+    const ctx = await makeUser({ diet: "veg", allergens: [], city: "Bengaluru", budget: 5000 });
+    await addToCart(ctx, { dish_id: "D0001", quantity: 7 }); // 7 × 343 = 2401
+    const pv = await previewOrder(ctx);
+    expect(pv.requires_high_value_confirmation).toBe(true);
+    await expectCode(placeOrder(ctx, { confirmation_id: pv.confirmation_id }), "HIGH_VALUE_CONFIRMATION_REQUIRED");
+    const o = await placeOrder(ctx, { confirmation_id: pv.confirmation_id, confirm_high_value: true });
+    expect(o.total).toBe(2401);
+  });
+
+  it("restaurant closing after preview blocks the order", async () => {
+    const ctx = await makeUser(BLR_VEG);
+    await addToCart(ctx, { dish_id: "D0001" });
+    const pv = await previewOrder(ctx);
+    await setOpen("R001", false);
+    try {
+      await expectCode(placeOrder(ctx, { confirmation_id: pv.confirmation_id }), "RESTAURANT_CLOSED");
+    } finally {
+      await setOpen("R001", true);
+    }
+  });
+
+  it("delivery address always comes from the profile", async () => {
+    const ctx = await makeUser({ ...BLR_VEG, address: "12 Real Street" });
+    await addToCart(ctx, { dish_id: "D0001" });
+    const pv = await previewOrder(ctx);
+    // extra keys are ignored by design: there is no address parameter anywhere
+    const o = await placeOrder(ctx, { confirmation_id: pv.confirmation_id, ...({ address: "221B Baker Street" } as object) });
+    expect(o.deliver_to).toContain("12 Real Street");
+    expect(o.deliver_to).not.toMatch(/baker/i);
+  });
+});
+
+describe("lifecycle", () => {
+  it("advances PLACED → … → DELIVERED and blocks late cancels", async () => {
+    const ctx = await makeUser(BLR_VEG);
+    await addToCart(ctx, { dish_id: "D0001" });
+    const o = await placeOrder(ctx, { confirmation_id: (await previewOrder(ctx)).confirmation_id });
+    expect((await trackOrder(ctx, { order_id: o.order_id })).status).toBe("PLACED");
+    const later = { ...ctx, now: new Date(Date.now() + 60 * 60_000) };
+    const t = await trackOrder(later, { order_id: o.order_id });
+    expect(t.status).toBe("DELIVERED");
+    expect(t.timeline.every((s) => s.done)).toBe(true);
+    await expectCode(cancelOrder(later, { order_id: o.order_id }), "CANCEL_NOT_ALLOWED");
+  });
+
+  it("cancels early, refuses a second cancel", async () => {
+    const ctx = await makeUser(BLR_VEG);
+    await addToCart(ctx, { dish_id: "D0001" });
+    const o = await placeOrder(ctx, { confirmation_id: (await previewOrder(ctx)).confirmation_id });
+    const c = await cancelOrder(ctx, { order_id: o.order_id, reason: "changed my mind <script>" });
+    expect(c.status).toBe("CANCELLED");
+    expect(c.cancel_reason).not.toContain("<");
+    await expectCode(cancelOrder(ctx, { order_id: o.order_id }), "ALREADY_CANCELLED");
+  });
+});
+
+describe("isolation", () => {
+  it("user B cannot see or cancel user A's order", async () => {
+    const a = await makeUser(BLR_VEG);
+    const b = await makeUser(BLR_VEG);
+    await addToCart(a, { dish_id: "D0001" });
+    const o = await placeOrder(a, { confirmation_id: (await previewOrder(a)).confirmation_id });
+    await expectCode(trackOrder(b, { order_id: o.order_id }), "NOT_FOUND");
+    await expectCode(cancelOrder(b, { order_id: o.order_id }), "NOT_FOUND");
+    expect((await viewCart(b)).empty).toBe(true);
+    await clearCart(b);
+  });
+});

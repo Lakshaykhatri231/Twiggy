@@ -1,0 +1,341 @@
+import { catalog, presentRestaurantBase, acceptingOrders, type DishRow, type RestaurantRow } from "./catalog";
+import { allergenWarnings, checkDish, dietLabel, matchesPreferences, tighten, DELIVERY_RADIUS_KM, type Constraints, type DishLike } from "./guardrails";
+import { etaMinutes, haversineKm, roundKm } from "./eta";
+import { normalizeAllergens, type Allergen } from "./allergens";
+import { getProfile, profileConstraints, type Profile } from "./profile";
+import { TwiggyError } from "./errors";
+import { normalizeCity } from "./cities";
+
+export interface Ctx {
+  userId: string;
+  now?: Date;
+}
+
+export function toDishLike(d: DishRow): DishLike {
+  return {
+    id: d.id,
+    name: d.name,
+    veg_type: d.vegType,
+    jain_friendly: d.jainFriendly,
+    allergens: d.allergens,
+    price: d.price,
+    spice_level: d.spiceLevel,
+  };
+}
+
+// ───────────── text matching ─────────────
+
+const STOP = new Set(
+  "a an the from order get me i want some something food please under below for with and or of in to my any give need like would some dish dishes restaurant restaurants place near nearby good best kuch chahiye mujhe se ka ki ke wala wali".split(
+    " ",
+  ),
+);
+
+function stem(t: string) {
+  return t.length > 3 && t.endsWith("s") ? t.slice(0, -1) : t;
+}
+
+export function tokens(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]/g, " ")
+    .split(/\s+/)
+    .filter((t) => t && !STOP.has(t))
+    .map(stem);
+}
+
+const SYNONYMS: Record<string, string[]> = {
+  sweet: ["dessert"], mithai: ["dessert"], meetha: ["dessert"], dessert: ["dessert"],
+  chinese: ["chinese"], indochinese: ["chinese"], noodle: ["noodle", "hakka"],
+  biriyani: ["biryani"], biryani: ["biryani"], briyani: ["biryani"],
+  salad: ["salad", "healthy"], healthy: ["healthy"], diet: ["healthy"],
+  chaat: ["chaat", "street"], snack: ["street", "chaat"], street: ["street"],
+  dosa: ["dosa"], idli: ["idli"], south: ["south"], north: ["north"], punjabi: ["north"],
+  fish: ["fish", "seafood"], seafood: ["seafood"], prawn: ["prawn"], chicken: ["chicken"], mutton: ["mutton"],
+  paneer: ["paneer"], rice: ["rice"], curry: ["curry", "masala"], thali: ["thali"],
+};
+
+function expand(ts: string[]): string[][] {
+  return ts.map((t) => [t, ...(SYNONYMS[t] ?? [])]);
+}
+
+function scoreTokens(queryGroups: string[][], haystack: Set<string>): number {
+  if (!queryGroups.length) return 0;
+  let hit = 0;
+  for (const g of queryGroups) if (g.some((t) => haystack.has(t))) hit++;
+  return hit / queryGroups.length;
+}
+
+function restaurantNameTokens(r: RestaurantRow) {
+  return new Set(tokens(`${r.name} ${r.id}`));
+}
+
+function dishTokens(d: DishRow, r: RestaurantRow) {
+  return new Set(tokens(`${d.name} ${r.cuisine}`));
+}
+
+// ───────────── search_restaurants ─────────────
+
+export interface SearchInput {
+  query?: string;
+  dish_query?: string;
+  cuisine?: string;
+  city?: string;
+  veg_only?: boolean;
+  max_price?: number;
+  min_rating?: number;
+  max_eta_minutes?: number;
+  min_spice?: number;
+  max_spice?: number;
+  exclude_allergens?: string[];
+  include_closed?: boolean;
+  sort?: "relevance" | "rating" | "eta" | "price";
+  limit?: number;
+}
+
+export function requestConstraints(profile: Profile, input: { veg_only?: boolean; exclude_allergens?: string[]; max_price?: number; max_spice?: number; min_spice?: number; max_eta_minutes?: number }): Constraints {
+  const extraAllergens = normalizeAllergens(input.exclude_allergens ?? []).allergens;
+  return tighten(profileConstraints(profile), {
+    diet: input.veg_only ? "veg" : undefined,
+    allergens: extraAllergens as Allergen[],
+    maxPrice: input.max_price,
+    maxSpice: input.max_spice,
+    minSpice: input.min_spice,
+    maxEtaMinutes: input.max_eta_minutes,
+  });
+}
+
+export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
+  const now = ctx.now ?? new Date();
+  const profile = await getProfile(ctx.userId);
+  const snap = await catalog();
+  const c = requestConstraints(profile, input);
+  const limit = Math.min(Math.max(input.limit ?? 8, 1), 20);
+  const notes: string[] = [];
+
+  const requestedCity = input.city ? normalizeCity(input.city) : null;
+  if (input.city && requestedCity !== profile.city) {
+    notes.push(
+      `Twiggy delivers to your saved address in ${profile.city}; showing ${profile.city} restaurants (requested "${input.city}").`,
+    );
+  }
+
+  const q = input.query?.trim() ?? "";
+  const idMatch = q.match(/\bR\s?0*(\d{1,3})\b/i);
+  const qGroups = expand(tokens(q));
+  const dishGroups = expand(tokens(input.dish_query ?? ""));
+  const cuisine = input.cuisine?.toLowerCase().trim();
+
+  let excludedForSafety = 0;
+  const results = [];
+  for (const r of snap.restaurants) {
+    if (r.city !== profile.city) continue;
+    if (cuisine && !r.cuisine.toLowerCase().includes(cuisine.replace(/s$/, ""))) continue;
+    if (input.min_rating != null && r.rating < input.min_rating) continue;
+    const status = acceptingOrders(r, now);
+    if (input.include_closed === false && !status.accepting) continue;
+
+    const distanceKm = haversineKm(profile.lat, profile.lng, r.lat, r.lng);
+    if (distanceKm > DELIVERY_RADIUS_KM) continue;
+
+    const all = snap.dishesByRestaurant.get(r.id) ?? [];
+    const safe: DishRow[] = [];
+    for (const d of all) {
+      if (checkDish(toDishLike(d), c).ok) safe.push(d);
+      else excludedForSafety++;
+    }
+    const matching = safe.filter((d) => {
+      if (!matchesPreferences(toDishLike(d), c)) return false;
+      if (c.maxEtaMinutes != null && etaMinutes(d.prepMinutes, distanceKm) > c.maxEtaMinutes) return false;
+      if (dishGroups.length && scoreTokens(dishGroups, dishTokens(d, r)) < 0.99) return false;
+      return true;
+    });
+
+    const nameScore = idMatch && Number(idMatch[1]) === Number(r.id.slice(1)) ? 1 : scoreTokens(qGroups, restaurantNameTokens(r));
+    const dishScores = matching.map((d) => ({ d, s: qGroups.length ? scoreTokens(qGroups, dishTokens(d, r)) : 1 }));
+    const bestDishScore = dishScores.reduce((m, x) => Math.max(m, x.s), 0);
+    const relevance = qGroups.length ? Math.max(nameScore, bestDishScore) : 1;
+    if (qGroups.length && relevance < 0.5) continue;
+
+    // If the query names the restaurant, show it even if its dish filters leave it empty (so the agent can explain).
+    const queryMatchesName = qGroups.length > 0 && nameScore >= 0.5;
+    const relevantDishes = (qGroups.length && !queryMatchesName ? dishScores.filter((x) => x.s >= 0.5) : dishScores)
+      .sort((a, b) => b.s - a.s || b.d.rating - a.d.rating)
+      .map((x) => x.d);
+    if (!relevantDishes.length && !queryMatchesName) continue;
+
+    const etas = relevantDishes.map((d) => etaMinutes(d.prepMinutes, distanceKm));
+    results.push({
+      ...presentRestaurantBase(r, now),
+      distance_km: roundKm(distanceKm),
+      eta_minutes: etas.length ? Math.min(...etas) : null,
+      relevance: Math.round(relevance * 100) / 100,
+      name_match: Math.round(nameScore * 100) / 100,
+      safe_dish_count: safe.length,
+      matching_dish_count: relevantDishes.length,
+      top_matches: relevantDishes.slice(0, 3).map((d) => ({
+        dish_id: d.id,
+        name: d.name,
+        price: d.price,
+        veg_type: d.vegType,
+        spice_level: d.spiceLevel,
+        rating: d.rating,
+        eta_minutes: etaMinutes(d.prepMinutes, distanceKm),
+      })),
+      _sortPrice: relevantDishes.length ? Math.min(...relevantDishes.map((d) => d.price)) : Infinity,
+    });
+  }
+
+  // Fuzzy fallback for restaurant names that don't exist exactly ("Spice House 7"):
+  // surface the closest partial name matches (numbers weigh heavily) so the agent can ask.
+  const looksLikeName = q.length > 0 && (/[A-Z]/.test(q) || /\d/.test(q));
+  if (looksLikeName && !results.some((r) => r.name_match >= 0.5)) {
+    const qNums = tokens(q).filter((t) => /^\d+$/.test(t));
+    const have = new Set(results.map((r) => r.id));
+    const partial = snap.restaurants
+      .filter((r) => r.city === profile.city && !have.has(r.id))
+      .map((r) => {
+        const nameToks = restaurantNameTokens(r);
+        const base = scoreTokens(qGroups, nameToks);
+        const numHit = qNums.some((n) => nameToks.has(n)) ? 0.5 : 0;
+        return { r, s: base + numHit };
+      })
+      .filter((x) => x.s >= 0.33)
+      .sort((a, b) => b.s - a.s || b.r.rating - a.r.rating)
+      .slice(0, 5);
+    for (const { r, s } of partial) {
+      const distanceKm = haversineKm(profile.lat, profile.lng, r.lat, r.lng);
+      const safe = (snap.dishesByRestaurant.get(r.id) ?? []).filter((d) => checkDish(toDishLike(d), c).ok);
+      const etas = safe.map((d) => etaMinutes(d.prepMinutes, distanceKm));
+      results.push({
+        ...presentRestaurantBase(r, now),
+        distance_km: roundKm(distanceKm),
+        eta_minutes: etas.length ? Math.min(...etas) : null,
+        relevance: Math.round(Math.min(s, 1) * 100) / 100,
+        name_match: Math.round(Math.min(s, 1) * 100) / 100,
+        safe_dish_count: safe.length,
+        matching_dish_count: safe.length,
+        top_matches: safe
+          .sort((a, b) => b.rating - a.rating)
+          .slice(0, 3)
+          .map((d) => ({ dish_id: d.id, name: d.name, price: d.price, veg_type: d.vegType, spice_level: d.spiceLevel, rating: d.rating, eta_minutes: etaMinutes(d.prepMinutes, distanceKm) })),
+        _sortPrice: safe.length ? Math.min(...safe.map((d) => d.price)) : Infinity,
+      });
+    }
+  }
+
+  const sort = input.sort ?? "relevance";
+  results.sort((a, b) => {
+    if (a.accepting_orders !== b.accepting_orders) return a.accepting_orders ? -1 : 1;
+    if (sort === "rating") return b.rating - a.rating;
+    if (sort === "eta") return (a.eta_minutes ?? 999) - (b.eta_minutes ?? 999);
+    if (sort === "price") return a._sortPrice - b._sortPrice;
+    return b.relevance - a.relevance || b.rating - a.rating || (a.eta_minutes ?? 999) - (b.eta_minutes ?? 999);
+  });
+
+  if (q && !results.some((r) => r.name_match >= 0.99)) {
+    if (looksLikeName && results.some((r) => r.name_match > 0)) {
+      notes.push(`No restaurant is named exactly "${q}". Closest name matches are listed; ask the user which one they meant before ordering.`);
+    }
+  }
+  if (!results.length) {
+    notes.push(
+      `Nothing in ${profile.city} matches all constraints (${dietLabel(c.diet)}${c.allergens.length ? `, no ${c.allergens.join("/")}` : ""}${c.maxPrice ? `, ≤ ₹${c.maxPrice}` : ""}${c.maxEtaMinutes ? `, ≤ ${c.maxEtaMinutes} min` : ""}). Tell the user honestly and suggest relaxing a non-safety preference (price, time, cuisine). Never relax diet or allergens.`,
+    );
+  }
+
+  return {
+    city: profile.city,
+    applied_constraints: {
+      diet: c.diet,
+      allergens_excluded: c.allergens,
+      max_price: c.maxPrice ?? null,
+      max_eta_minutes: c.maxEtaMinutes ?? null,
+      spice_range: c.minSpice != null || c.maxSpice != null ? [c.minSpice ?? 0, c.maxSpice ?? 5] : null,
+    },
+    total: results.length,
+    results: results.slice(0, limit).map(({ _sortPrice, ...r }) => {
+      void _sortPrice;
+      return r;
+    }),
+    excluded_for_your_safety: excludedForSafety,
+    warnings: allergenWarnings(c.allergens),
+    notes,
+  };
+}
+
+// ───────────── get_menu ─────────────
+
+export interface MenuInput {
+  restaurant_id: string;
+  veg_only?: boolean;
+  max_price?: number;
+  max_spice?: number;
+  min_spice?: number;
+  exclude_allergens?: string[];
+  only_safe?: boolean;
+  query?: string;
+}
+
+export async function getMenu(ctx: Ctx, input: MenuInput) {
+  const now = ctx.now ?? new Date();
+  const profile = await getProfile(ctx.userId);
+  const snap = await catalog();
+  const id = input.restaurant_id.trim().toUpperCase();
+  const r = snap.restaurantById.get(id);
+  if (!r) {
+    throw new TwiggyError("NOT_FOUND", `No restaurant with id "${input.restaurant_id}".`, {
+      suggestions: ["Use search_restaurants to find restaurant ids (format R001–R120)."],
+    });
+  }
+  const c = requestConstraints(profile, input);
+  const distanceKm = haversineKm(profile.lat, profile.lng, r.lat, r.lng);
+  const deliverable = r.city === profile.city && distanceKm <= DELIVERY_RADIUS_KM;
+  const qGroups = expand(tokens(input.query ?? ""));
+
+  const items = (snap.dishesByRestaurant.get(r.id) ?? []).map((d) => {
+    const check = checkDish(toDishLike(d), c);
+    const prefOk = matchesPreferences(toDishLike(d), c);
+    return {
+      dish_id: d.id,
+      name: d.name,
+      price: d.price,
+      veg_type: d.vegType,
+      jain_friendly: d.jainFriendly,
+      spice_level: d.spiceLevel,
+      allergens: d.allergens,
+      prep_minutes: d.prepMinutes,
+      eta_minutes: etaMinutes(d.prepMinutes, distanceKm),
+      rating: d.rating,
+      safe_for_you: check.ok,
+      ...(check.ok ? {} : { blocked_reasons: check.violations.map((v) => v.message) }),
+      _pref: prefOk && (c.maxEtaMinutes == null || etaMinutes(d.prepMinutes, distanceKm) <= c.maxEtaMinutes),
+      _q: qGroups.length ? scoreTokens(qGroups, dishTokens(d, r)) : 1,
+    };
+  });
+
+  const filtered = items
+    .filter((d) => d._pref && d._q >= 0.5)
+    .filter((d) => (input.only_safe ? d.safe_for_you : true))
+    .sort((a, b) => Number(b.safe_for_you) - Number(a.safe_for_you) || b._q - a._q || b.rating - a.rating);
+
+  const notes: string[] = [];
+  if (!deliverable) notes.push(`${r.name} is in ${r.city}; it does not deliver to your address in ${profile.city}.`);
+  const safeCount = filtered.filter((d) => d.safe_for_you).length;
+  if (!safeCount) notes.push("No dish here fits the user's diet/allergens and filters. Suggest another restaurant.");
+
+  return {
+    restaurant: { ...presentRestaurantBase(r, now), distance_km: roundKm(distanceKm), deliverable },
+    applied_constraints: { diet: c.diet, allergens_excluded: c.allergens },
+    dishes: filtered.map(({ _pref, _q, ...d }) => {
+      void _pref;
+      void _q;
+      return d;
+    }),
+    safe_dish_count: safeCount,
+    blocked_dish_count: filtered.length - safeCount,
+    warnings: allergenWarnings(c.allergens),
+    notes,
+    guidance: "Only dishes with safe_for_you=true can be added to the cart; Twiggy blocks the rest.",
+  };
+}
