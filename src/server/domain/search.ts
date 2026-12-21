@@ -59,6 +59,38 @@ function expand(ts: string[]): string[][] {
   return ts.map((t) => [t, ...(SYNONYMS[t] ?? [])]);
 }
 
+/** Words that describe a preference rather than name food: turned into filters, not text matches. */
+const SPICY_WORDS = new Set(["spicy", "spicey", "hot", "teekha", "tikha", "teekhi", "fiery", "chatpata"]);
+const MILD_WORDS = new Set(["mild", "bland", "kam", "light", "plain"]);
+
+export function descriptorFilters(query: string): { minSpice?: number; maxSpice?: number } {
+  const raw = query.toLowerCase();
+  if (/\b(not|no|less|kam|without)\s+(spicy|teekha|tikha|hot)\b/.test(raw)) return { maxSpice: 2 };
+  const ts = tokens(query);
+  if (ts.some((t) => SPICY_WORDS.has(t))) return { minSpice: 3 };
+  if (ts.some((t) => MILD_WORDS.has(t))) return { maxSpice: 2 };
+  return {};
+}
+
+let vocabCache: { at: number; vocab: Set<string> } | null = null;
+/** Every token that appears in a restaurant name/id, cuisine or dish name (plus synonym targets). */
+function vocabulary(snap: Awaited<ReturnType<typeof catalog>>): Set<string> {
+  if (vocabCache && vocabCache.at === snap.at) return vocabCache.vocab;
+  const v = new Set<string>();
+  for (const r of snap.restaurants) tokens(`${r.name} ${r.id} ${r.cuisine}`).forEach((t) => v.add(t));
+  for (const d of snap.dishes) tokens(d.name).forEach((t) => v.add(t));
+  vocabCache = { at: snap.at, vocab: v };
+  return v;
+}
+
+/** Keep only query terms that can match something; drop descriptors and filler. */
+function meaningfulGroups(query: string, snap: Awaited<ReturnType<typeof catalog>>): string[][] {
+  const vocab = vocabulary(snap);
+  return expand(tokens(query))
+    .filter((g) => !SPICY_WORDS.has(g[0]) && !MILD_WORDS.has(g[0]))
+    .filter((g) => g.some((t) => vocab.has(t)));
+}
+
 function scoreTokens(queryGroups: string[][], haystack: Set<string>): number {
   if (!queryGroups.length) return 0;
   let hit = 0;
@@ -109,7 +141,12 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
   const now = ctx.now ?? new Date();
   const profile = await getProfile(ctx.userId);
   const snap = await catalog();
-  const c = requestConstraints(profile, input);
+  const desc = descriptorFilters(`${input.query ?? ""} ${input.dish_query ?? ""}`);
+  const c = requestConstraints(profile, {
+    ...input,
+    min_spice: input.min_spice ?? desc.minSpice,
+    max_spice: input.max_spice ?? desc.maxSpice,
+  });
   const limit = Math.min(Math.max(input.limit ?? 8, 1), 20);
   const notes: string[] = [];
 
@@ -122,8 +159,8 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
 
   const q = input.query?.trim() ?? "";
   const idMatch = q.match(/\bR\s?0*(\d{1,3})\b/i);
-  const qGroups = expand(tokens(q));
-  const dishGroups = expand(tokens(input.dish_query ?? ""));
+  const qGroups = meaningfulGroups(q, snap);
+  const dishGroups = meaningfulGroups(input.dish_query ?? "", snap);
   const cuisine = input.cuisine?.toLowerCase().trim();
 
   let excludedForSafety = 0;
@@ -288,10 +325,15 @@ export async function getMenu(ctx: Ctx, input: MenuInput) {
       suggestions: ["Use search_restaurants to find restaurant ids (format R001–R120)."],
     });
   }
-  const c = requestConstraints(profile, input);
+  const desc = descriptorFilters(input.query ?? "");
+  const c = requestConstraints(profile, {
+    ...input,
+    min_spice: input.min_spice ?? desc.minSpice,
+    max_spice: input.max_spice ?? desc.maxSpice,
+  });
   const distanceKm = haversineKm(profile.lat, profile.lng, r.lat, r.lng);
   const deliverable = r.city === profile.city && distanceKm <= DELIVERY_RADIUS_KM;
-  const qGroups = expand(tokens(input.query ?? ""));
+  const qGroups = meaningfulGroups(input.query ?? "", snap);
 
   const items = (snap.dishesByRestaurant.get(r.id) ?? []).map((d) => {
     const check = checkDish(toDishLike(d), c);

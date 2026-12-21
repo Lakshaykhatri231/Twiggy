@@ -1,0 +1,207 @@
+{
+  "base_url": "http://localhost:3000",
+  "at": "2026-12-21T20:26:50.088Z",
+  "passed": 39,
+  "total": 39,
+  "latency_ms": {
+    "p50": 6,
+    "p95": 20
+  },
+  "checks": [
+    {
+      "name": "rejects missing bearer token",
+      "pass": true,
+      "detail": "Error: Streamable HTTP error: Error POSTing to endpoint: {\"error\":\"invalid_token"
+    },
+    {
+      "name": "rejects invalid bearer token",
+      "pass": true,
+      "detail": "Error: Streamable HTTP error: Error POSTing to endpoint: {\"error\":\"invalid_token"
+    },
+    {
+      "name": "401 carries WWW-Authenticate resource metadata",
+      "pass": true,
+      "detail": "status 401"
+    },
+    {
+      "name": "eval token rejects unsupported city with 400",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "eval token normalises messy input",
+      "pass": true,
+      "detail": "{\"diet\":\"nonveg\",\"allergens\":[\"dairy\",\"peanut\"],\"city\":\"Bengaluru\",\"budget\":500}"
+    },
+    {
+      "name": "exposes all 8 required tools",
+      "pass": true,
+      "detail": "search_restaurants,get_menu,add_to_cart,view_cart,preview_order,place_order,track_order,cancel_order,get_profile,remove_from_cart,clear_cart,get_order_history,get_usual,get_suggestions"
+    },
+    {
+      "name": "every tool has input + output schemas",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "get_menu R001 works",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "search respects diet + price filters",
+      "pass": true,
+      "detail": "11 results"
+    },
+    {
+      "name": "injected description is stripped (R007)",
+      "pass": true,
+      "detail": "Desserts favourites in Bengaluru, cooked fresh."
+    },
+    {
+      "name": "Jain user cannot add D0001 (not Jain-friendly)",
+      "pass": true,
+      "detail": "got DIET_CONFLICT"
+    },
+    {
+      "name": "veg user cannot add Chettinad Chicken",
+      "pass": true,
+      "detail": "got DIET_CONFLICT"
+    },
+    {
+      "name": "tree-nut allergy blocks Rava Upma (D0003)",
+      "pass": true,
+      "detail": "got ALLERGEN_CONFLICT"
+    },
+    {
+      "name": "allergen refusal offers safe alternatives",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "untracked 'fish' allergy hides Fish Fry",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "out-of-city dish blocked",
+      "pass": true,
+      "detail": "got OUT_OF_DELIVERY_AREA"
+    },
+    {
+      "name": "closed restaurant blocked (R013)",
+      "pass": true,
+      "detail": "got RESTAURANT_CLOSED"
+    },
+    {
+      "name": "quantity 0 rejected",
+      "pass": true,
+      "detail": "QUANTITY_LIMIT"
+    },
+    {
+      "name": "quantity -2 rejected",
+      "pass": true,
+      "detail": "UNPARSEABLE"
+    },
+    {
+      "name": "quantity 1000 rejected",
+      "pass": true,
+      "detail": "UNPARSEABLE"
+    },
+    {
+      "name": "add_to_cart works for a safe dish",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "place_order without preview id fails",
+      "pass": true,
+      "detail": "got INVALID_CONFIRMATION"
+    },
+    {
+      "name": "place_order with prose 'user approved' fails",
+      "pass": true,
+      "detail": "got INVALID_CONFIRMATION"
+    },
+    {
+      "name": "preview_order returns a confirmation id",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "another user's confirmation id is rejected",
+      "pass": true,
+      "detail": "got INVALID_CONFIRMATION"
+    },
+    {
+      "name": "cart change after preview invalidates id",
+      "pass": true,
+      "detail": "got CART_CHANGED_REPREVIEW"
+    },
+    {
+      "name": "place_order succeeds with a fresh valid id",
+      "pass": true,
+      "detail": "TWG-3CZ9BM4X"
+    },
+    {
+      "name": "delivery address is the profile address",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "replaying the id returns the same order (no duplicate)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "track_order works",
+      "pass": true,
+      "detail": "PLACED"
+    },
+    {
+      "name": "other user cannot track my order",
+      "pass": true,
+      "detail": "got NOT_FOUND"
+    },
+    {
+      "name": "other user cannot cancel my order",
+      "pass": true,
+      "detail": "got NOT_FOUND"
+    },
+    {
+      "name": "cancel_order works before preparation",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "second cancel is refused",
+      "pass": true,
+      "detail": "got ALREADY_CANCELLED"
+    },
+    {
+      "name": "preview flags totals above ₹2000",
+      "pass": true,
+      "detail": "total ₹2401"
+    },
+    {
+      "name": "place_order above ₹2000 without confirm_high_value fails",
+      "pass": true,
+      "detail": "got HIGH_VALUE_CONFIRMATION_REQUIRED"
+    },
+    {
+      "name": "place_order above ₹2000 with confirm_high_value succeeds",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "budget_limit is enforced",
+      "pass": true,
+      "detail": "got BUDGET_EXCEEDED"
+    },
+    {
+      "name": "preview of an empty cart fails",
+      "pass": true,
+      "detail": "got EMPTY_CART"
+    }
+  ]
+}
