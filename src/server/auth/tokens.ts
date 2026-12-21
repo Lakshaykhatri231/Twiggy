@@ -79,11 +79,18 @@ export async function verifyToken(raw: string | null | undefined, kinds: TokenKi
   return { tokenId: row.id, userId: row.userId, kind: row.kind, scopes: row.scopes, clientId: row.clientId, expiresAt: row.expiresAt };
 }
 
+/** Revoke one token. For an OAuth app, revoke every token that app holds (access + refresh), i.e. disconnect it. */
 export async function revokeToken(userId: string, tokenId: string) {
+  const [t] = await db
+    .select({ clientId: apiTokens.clientId })
+    .from(apiTokens)
+    .where(and(eq(apiTokens.id, tokenId), eq(apiTokens.userId, userId)))
+    .limit(1);
+  if (!t) return false;
   const res = await db
     .update(apiTokens)
     .set({ revokedAt: new Date() })
-    .where(and(eq(apiTokens.id, tokenId), eq(apiTokens.userId, userId), isNull(apiTokens.revokedAt)))
+    .where(and(eq(apiTokens.userId, userId), isNull(apiTokens.revokedAt), t.clientId ? eq(apiTokens.clientId, t.clientId) : eq(apiTokens.id, tokenId)))
     .returning({ id: apiTokens.id });
   return res.length > 0;
 }

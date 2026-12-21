@@ -20,7 +20,8 @@ export default function SignupPage() {
     setBusy(true);
     try {
       await api("/api/auth/signup", { method: "POST", json: { name, email, password, profile } });
-      window.location.href = "/genie";
+      const next = new URLSearchParams(window.location.search).get("next");
+      window.location.assign(next && next.startsWith("/") && !next.startsWith("//") ? next : "/genie");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not create your account.");
       setBusy(false);

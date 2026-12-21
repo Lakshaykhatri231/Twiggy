@@ -40,7 +40,16 @@ export default function LoginPage() {
           {busy ? "Logging in…" : "Log in"}
         </Button>
         <p className="text-sm text-ink-soft text-center">
-          New here? <Link href="/signup" className="underline">Create a profile</Link>
+          New here?{" "}
+          <Link href="/signup" className="underline" onClick={(e) => {
+            const next = new URLSearchParams(window.location.search).get("next");
+            if (next) {
+              e.preventDefault();
+              window.location.assign(`/signup?next=${encodeURIComponent(next)}`);
+            }
+          }}>
+            Create a profile
+          </Link>
         </p>
       </form>
     </main>
