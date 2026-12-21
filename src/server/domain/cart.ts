@@ -158,6 +158,8 @@ export interface AddOptions {
   memberConstraints?: Constraints;
   /** operate on this cart instead of the user's active cart (group carts) */
   cartOwnerId?: string;
+  /** group adds: the host's active cart must still belong to this open group */
+  expectGroupId?: string;
 }
 
 export async function addToCart(ctx: Ctx, input: AddInput, opts: AddOptions = {}) {
@@ -210,6 +212,12 @@ export async function addToCart(ctx: Ctx, input: AddInput, opts: AddOptions = {}
 
   return db.transaction(async (tx) => {
     const cart = await lockActiveCart(tx, ownerId);
+    if (opts.expectGroupId) {
+      if (cart.groupId !== opts.expectGroupId) throw new TwiggyError("GROUP_LOCKED", "This group order has already been placed or closed.");
+      // share-lock the group row so a concurrent host "lock" serialises with this add
+      const g = await tx.execute<{ status: string }>(sql`select status from group_orders where id = ${opts.expectGroupId} for share`);
+      if (g.rows[0]?.status !== "open") throw new TwiggyError("GROUP_LOCKED", "The host has locked this group order. Ask them to unlock it to make changes.");
+    }
     let lines = await cartLines(cart.id, tx);
     const memberId = opts.memberId ?? null;
 

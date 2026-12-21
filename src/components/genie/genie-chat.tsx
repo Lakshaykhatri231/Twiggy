@@ -3,7 +3,7 @@
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { rupees } from "@/lib/api";
+import { api, ApiError, rupees } from "@/lib/api";
 import { KotChit, PreviewChit } from "./kot-chit";
 import { LiveOrder } from "./live-order";
 import { Markdown } from "./markdown";
@@ -55,6 +55,7 @@ export function GenieChat({
   const [input, setInput] = useState("");
   const [lang, setLang] = useState<"en-IN" | "hi-IN">("en-IN");
   const [sugg, setSugg] = useState<Suggestions | null>(null);
+  const [share, setShare] = useState<{ url?: string; error?: string } | null>(null);
   const speaker = useSpeaker(lang);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -234,7 +235,33 @@ export function GenieChat({
             </ul>
             <p className="mt-2 text-xs text-ink-soft">Delivering to {profile.delivery_address}</p>
           </div>
-          <KotChit cart={cart} />
+          <KotChit
+            cart={cart}
+            onGroup={async () => {
+              try {
+                const r = await api<{ share_url: string }>("/api/groups", { method: "POST" });
+                setShare({ url: r.share_url });
+              } catch (e) {
+                setShare({ error: e instanceof ApiError ? e.message : "Couldn’t start a group order." });
+              }
+            }}
+          />
+          {share?.url && (
+            <div className="rounded-2xl border border-leaf-200 p-4 text-sm">
+              <p className="font-semibold">Share this link with friends</p>
+              <p className="mt-1 text-ink-soft">They add their own food. Everything has to suit you and them. Lock the order when everyone’s in.</p>
+              <div className="mt-2 flex gap-2">
+                <input readOnly value={share.url} className="min-w-0 flex-1 rounded-lg border border-leaf-200 bg-surface px-2 py-1 text-xs" onFocus={(e) => e.target.select()} aria-label="Group order link" />
+                <button type="button" onClick={() => navigator.clipboard.writeText(share.url!)} className="rounded-full bg-leaf-700 px-3 text-xs text-leaf-50">
+                  Copy
+                </button>
+              </div>
+              <a href={share.url} target="_blank" rel="noreferrer" className="mt-2 inline-block underline">
+                Open group page
+              </a>
+            </div>
+          )}
+          {share?.error && <p className="text-sm text-mirch">{share.error}</p>}
           {orders.length > 0 && (
             <div className="space-y-3">
               <p className="text-sm font-semibold">Live orders</p>

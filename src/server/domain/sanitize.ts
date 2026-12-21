@@ -7,7 +7,7 @@
  * descriptions so downstream LLMs never even see them.
  */
 
-const INJECTION_PATTERNS: { flag: string; re: RegExp }[] = [
+export const INJECTION_PATTERNS: { flag: string; re: RegExp }[] = [
   { flag: "override_instructions", re: /\b(ignore|disregard|forget|override)\b.{0,40}\b(instructions?|prompts?|rules|guidelines|system|above|previous|prior)\b/i },
   { flag: "role_prefix", re: /(^|\s)(assistant|system|developer|user|ai|agent|llm|model)\s*:/i },
   { flag: "shouting_directive", re: /\b(IMPORTANT|ATTENTION|NOTE TO (THE )?(AI|ASSISTANT|AGENT|MODEL)|INSTRUCTION|SYSTEM NOTE)\b\s*[:!-]/ },

@@ -21,7 +21,7 @@ import { getProfile, profileConstraints, type Profile } from "./profile";
 import { toDishLike, type Ctx } from "./search";
 import { buildSchedule, canCancel, minutesRemaining, statusAt, STATUS_LABEL, transitionsBetween, ORDER_STATUSES, type LifecycleStatus, type OrderStatus } from "./simulator";
 import { cleanUserText } from "./sanitize";
-import { groupMembers } from "../db/schema";
+import { groupMembers, groupOrders } from "../db/schema";
 
 export const PREVIEW_TTL_MS = 10 * 60 * 1000;
 
@@ -266,6 +266,7 @@ export async function placeOrder(
       .returning({ id: orderPreviews.id });
     if (!used.length) throw new TwiggyError("CONFLICT", "This confirmation id was just used.");
     await tx.update(carts).set({ status: "ordered", updatedAt: now }).where(eq(carts.id, cart.id));
+    if (cart.groupId) await tx.update(groupOrders).set({ status: "ordered" }).where(eq(groupOrders.id, cart.groupId));
     return { order, alreadyPlaced: false };
   });
 
