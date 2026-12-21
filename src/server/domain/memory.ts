@@ -6,14 +6,21 @@
 import { and, desc, eq, ne } from "drizzle-orm";
 import { db } from "../db/client";
 import { orders } from "../db/schema";
-import { acceptingOrders, catalog, istMinutes, withinOpenHours, type DishRow } from "./catalog";
+import {
+  acceptingOrders,
+  catalog,
+  istMinutes,
+  withinOpenHours,
+  type DishRow,
+} from "./catalog";
 import { CITY_CENTROIDS, type City } from "./cities";
 import { etaMinutes, haversineKm } from "./eta";
 import { checkDish, DELIVERY_RADIUS_KM } from "./guardrails";
 import { getProfile, profileConstraints } from "./profile";
 import { toDishLike, type Ctx } from "./search";
 
-export type MealSlot = "breakfast" | "lunch" | "snacks" | "dinner" | "late-night";
+export type MealSlot =
+  "breakfast" | "lunch" | "snacks" | "dinner" | "late-night";
 
 export function mealSlot(now: Date): MealSlot {
   const h = Math.floor(istMinutes(now) / 60);
@@ -36,7 +43,12 @@ export async function getUsual(ctx: Ctx) {
     .orderBy(desc(orders.placedAt))
     .limit(50);
   if (!rows.length) {
-    return { has_history: false, suggestion: "No past orders yet — nothing to remember.", usual: null, last_order: null };
+    return {
+      has_history: false,
+      suggestion: "No past orders yet — nothing to remember.",
+      usual: null,
+      last_order: null,
+    };
   }
   const snap = await catalog();
   const slot = mealSlot(now);
@@ -44,8 +56,14 @@ export async function getUsual(ctx: Ctx) {
   const pool = inSlot.length ? inSlot : rows;
 
   const byRestaurant = new Map<string, number>();
-  for (const o of pool) byRestaurant.set(o.restaurantId, (byRestaurant.get(o.restaurantId) ?? 0) + 1);
-  const [topRid, times] = [...byRestaurant.entries()].sort((a, b) => b[1] - a[1])[0];
+  for (const o of pool)
+    byRestaurant.set(
+      o.restaurantId,
+      (byRestaurant.get(o.restaurantId) ?? 0) + 1,
+    );
+  const [topRid, times] = [...byRestaurant.entries()].sort(
+    (a, b) => b[1] - a[1],
+  )[0];
   const r = snap.restaurantById.get(topRid)!;
 
   const dishCount = new Map<string, { qty: number; n: number }>();
@@ -90,8 +108,15 @@ export async function getUsual(ctx: Ctx) {
     },
     last_order: {
       order_id: last.id,
-      restaurant: { id: last.restaurantId, name: lastR?.name ?? last.restaurantId },
-      items: last.items.map((i) => ({ dish_id: i.dish_id, name: i.name, quantity: i.quantity })),
+      restaurant: {
+        id: last.restaurantId,
+        name: lastR?.name ?? last.restaurantId,
+      },
+      items: last.items.map((i) => ({
+        dish_id: i.dish_id,
+        name: i.name,
+        quantity: i.quantity,
+      })),
       total: last.total,
       placed_at: last.placedAt.toISOString(),
     },
@@ -131,12 +156,21 @@ export async function cityWeather(city: City): Promise<Weather | null> {
       { signal: AbortSignal.timeout(2500) },
     );
     if (res.ok) {
-      const j = (await res.json()) as { current?: { temperature_2m?: number; precipitation?: number; weather_code?: number } };
+      const j = (await res.json()) as {
+        current?: {
+          temperature_2m?: number;
+          precipitation?: number;
+          weather_code?: number;
+        };
+      };
       const cur = j.current ?? {};
       const code = Number(cur.weather_code ?? 0);
       w = {
         temperature_c: Math.round(Number(cur.temperature_2m ?? 28)),
-        raining: Number(cur.precipitation ?? 0) > 0 || (code >= 51 && code <= 67) || (code >= 80 && code <= 99),
+        raining:
+          Number(cur.precipitation ?? 0) > 0 ||
+          (code >= 51 && code <= 67) ||
+          (code >= 80 && code <= 99),
         description: describe(code),
       };
     }
@@ -150,15 +184,79 @@ export async function cityWeather(city: City): Promise<Weather | null> {
 // ───────────── suggestions ─────────────
 
 const SLOT_DISHES: Record<MealSlot, string[]> = {
-  breakfast: ["Idli Sambar", "Medu Vada", "Masala Dosa", "Mysore Masala Dosa", "Rava Upma", "Aloo Paratha", "Millet Khichdi"],
-  lunch: ["Veg Thali (Coastal)", "Dal Makhani", "Jeera Rice", "Hyderabadi Chicken Biryani", "Veg Dum Biryani", "Paneer Butter Masala", "Lemon Rice", "Grilled Chicken Bowl"],
-  snacks: ["Pani Puri", "Bhel Puri", "Vada Pav", "Dabeli", "Pav Bhaji", "Sprouts Chaat", "Chicken Kathi Roll"],
-  dinner: ["Paneer Butter Masala", "Butter Chicken", "Dal Makhani", "Mutton Biryani", "Kadai Paneer", "Rogan Josh", "Veg Hakka Noodles", "Chole Bhature"],
-  "late-night": ["Veg Dum Biryani", "Hyderabadi Chicken Biryani", "Egg Biryani", "Schezwan Fried Rice", "Chicken Kathi Roll", "Chocolate Brownie", "Gulab Jamun"],
+  breakfast: [
+    "Idli Sambar",
+    "Medu Vada",
+    "Masala Dosa",
+    "Mysore Masala Dosa",
+    "Rava Upma",
+    "Aloo Paratha",
+    "Millet Khichdi",
+  ],
+  lunch: [
+    "Veg Thali (Coastal)",
+    "Dal Makhani",
+    "Jeera Rice",
+    "Hyderabadi Chicken Biryani",
+    "Veg Dum Biryani",
+    "Paneer Butter Masala",
+    "Lemon Rice",
+    "Grilled Chicken Bowl",
+  ],
+  snacks: [
+    "Pani Puri",
+    "Bhel Puri",
+    "Vada Pav",
+    "Dabeli",
+    "Pav Bhaji",
+    "Sprouts Chaat",
+    "Chicken Kathi Roll",
+  ],
+  dinner: [
+    "Paneer Butter Masala",
+    "Butter Chicken",
+    "Dal Makhani",
+    "Mutton Biryani",
+    "Kadai Paneer",
+    "Rogan Josh",
+    "Veg Hakka Noodles",
+    "Chole Bhature",
+  ],
+  "late-night": [
+    "Veg Dum Biryani",
+    "Hyderabadi Chicken Biryani",
+    "Egg Biryani",
+    "Schezwan Fried Rice",
+    "Chicken Kathi Roll",
+    "Chocolate Brownie",
+    "Gulab Jamun",
+  ],
 };
-const RAIN_DISHES = ["Vada Pav", "Pav Bhaji", "Medu Vada", "Masala Dosa", "Chole Bhature", "Idli Sambar", "Gulab Jamun"];
-const HOT_DISHES = ["Fruit Custard", "Rasmalai", "Quinoa Salad", "Sprouts Chaat", "Paneer Tikka Salad", "Lemon Rice"];
-const COOL_DISHES = ["Rogan Josh", "Dal Makhani", "Butter Chicken", "Mutton Biryani", "Gulab Jamun", "Chole Bhature"];
+const RAIN_DISHES = [
+  "Vada Pav",
+  "Pav Bhaji",
+  "Medu Vada",
+  "Masala Dosa",
+  "Chole Bhature",
+  "Idli Sambar",
+  "Gulab Jamun",
+];
+const HOT_DISHES = [
+  "Fruit Custard",
+  "Rasmalai",
+  "Quinoa Salad",
+  "Sprouts Chaat",
+  "Paneer Tikka Salad",
+  "Lemon Rice",
+];
+const COOL_DISHES = [
+  "Rogan Josh",
+  "Dal Makhani",
+  "Butter Chicken",
+  "Mutton Biryani",
+  "Gulab Jamun",
+  "Chole Bhature",
+];
 
 export async function getSuggestions(ctx: Ctx, limit = 5) {
   const now = ctx.now ?? new Date();
@@ -185,15 +283,29 @@ export async function getSuggestions(ctx: Ctx, limit = 5) {
 
   const rank = new Map(theme.map((n, i) => [n, i]));
   const candidates: { d: DishRow; score: number; eta: number }[] = [];
-  for (const r of snap.restaurants) {
-    if (r.city !== profile.city || !acceptingOrders(r, now).accepting) continue;
-    if (slot === "late-night" && !withinOpenHours(r.openHours, now)) continue;
-    const km = haversineKm(profile.lat, profile.lng, r.lat, r.lng);
-    if (km > DELIVERY_RADIUS_KM) continue;
-    for (const d of snap.dishesByRestaurant.get(r.id) ?? []) {
-      const pos = rank.get(d.baseName);
-      if (pos == null || !checkDish(toDishLike(d), c).ok || d.price > profile.defaultBudget) continue;
-      candidates.push({ d, score: pos - d.rating * 2 + r.rating, eta: etaMinutes(d.prepMinutes, km) });
+  // Pass 1 keeps to the theme; if nothing themed is available right now, pass 2 takes the best-rated safe dishes.
+  for (const themedOnly of [true, false]) {
+    if (!themedOnly && candidates.length) break;
+    for (const r of snap.restaurants) {
+      if (r.city !== profile.city || !acceptingOrders(r, now).accepting)
+        continue;
+      if (themedOnly && slot === "late-night" && !withinOpenHours(r.openHours, now)) continue;
+      const km = haversineKm(profile.lat, profile.lng, r.lat, r.lng);
+      if (km > DELIVERY_RADIUS_KM) continue;
+      for (const d of snap.dishesByRestaurant.get(r.id) ?? []) {
+        const pos = rank.get(d.baseName) ?? (themedOnly ? undefined : 50);
+        if (
+          pos == null ||
+          !checkDish(toDishLike(d), c).ok ||
+          d.price > profile.defaultBudget
+        )
+          continue;
+        candidates.push({
+          d,
+          score: pos - d.rating * 2 + r.rating,
+          eta: etaMinutes(d.prepMinutes, km),
+        });
+      }
     }
   }
   candidates.sort((a, b) => a.score - b.score || a.eta - b.eta);

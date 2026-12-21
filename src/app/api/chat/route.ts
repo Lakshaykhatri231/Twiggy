@@ -1,8 +1,8 @@
 import { createUIMessageStream, createUIMessageStreamResponse, toUIMessageStream, type UIMessage } from "ai";
 import { z } from "zod";
-import { clientIp, rateLimit } from "@/server/auth/rate-limit";
+import { rateLimit } from "@/server/auth/rate-limit";
 import { requireSession } from "@/server/auth/session";
-import { runGenieTurn } from "@/server/agent/genie";
+import { loadConversation, runGenieTurn } from "@/server/agent/genie";
 import { isTwiggyError, TwiggyError } from "@/server/domain/errors";
 import { assertSameOrigin } from "@/server/http/route";
 import { appUrl, errorResponse, readJson } from "@/server/http/respond";
@@ -24,42 +24,27 @@ export async function POST(req: Request) {
     const message = parsed.data.message as unknown as UIMessage;
     const baseUrl = process.env.MCP_SELF_URL?.replace(/\/$/, "") ?? appUrl(req);
 
+    // Load first so the UI stream knows the history: then the saved assistant message
+    // contains every part (text, tool calls, cart/preview/order cards), not just text.
+    const convo = await loadConversation(userId, parsed.data.id);
+    const original = [...((convo.messages as UIMessage[]) ?? []), message].slice(-40);
     let finalize: ((m: UIMessage[]) => Promise<unknown>) | undefined;
-    let original: UIMessage[] = [];
+
     const stream = createUIMessageStream({
-      originalMessages: undefined,
+      originalMessages: original,
       execute: async ({ writer }) => {
         writer.write({ type: "start" });
-        const turn = await runGenieTurn({
-          userId,
-          token,
-          baseUrl,
-          conversationId: parsed.data.id,
-          message,
-          emit: (part) => writer.write(part as never),
-        });
+        const turn = await runGenieTurn({ userId, token, baseUrl, convo, message, emit: (part) => writer.write(part as never) });
         finalize = turn.finalize;
-        original = turn.messages;
-        writer.write({ type: "data-conversation", id: "conversation", data: { id: turn.conversationId } } as never);
-        writer.merge(
-          toUIMessageStream({
-            stream: turn.result.stream,
-            sendStart: false,
-            originalMessages: turn.messages,
-            onEnd: async ({ messages }) => {
-              await finalize?.(messages as UIMessage[]);
-              finalize = undefined;
-            },
-          }),
-        );
+        writer.merge(toUIMessageStream({ stream: turn.result.stream, sendStart: false }));
       },
       onError: (e) => {
         console.error("[chat]", e);
         if (isTwiggyError(e)) return e.message;
-        return "Genie hit a snag talking to the model. Please try again.";
+        return "Genie couldn’t reach the model. Send your message again.";
       },
       onEnd: async ({ messages }) => {
-        if (finalize) await finalize(messages.length ? (messages as UIMessage[]) : original);
+        await finalize?.(messages);
       },
     });
     return createUIMessageStreamResponse({ stream });

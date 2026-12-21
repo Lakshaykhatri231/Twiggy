@@ -195,6 +195,8 @@ export interface TurnInput {
   baseUrl: string;
   conversationId?: string | null;
   message: UIMessage;
+  /** pre-loaded conversation row (the chat route loads it to seed the UI stream) */
+  convo?: Awaited<ReturnType<typeof loadConversation>>;
   emit?: Emit;
   now?: Date;
 }
@@ -202,7 +204,7 @@ export interface TurnInput {
 export async function runGenieTurn(input: TurnInput) {
   const started = Date.now();
   const emit: Emit = input.emit ?? (() => {});
-  const convo = await loadConversation(input.userId, input.conversationId);
+  const convo = input.convo ?? (await loadConversation(input.userId, input.conversationId));
   const history = (convo.messages as UIMessage[]) ?? [];
   const userText = textOf(input.message);
   if (!userText) throw new TwiggyError("VALIDATION_ERROR", "Empty message.");

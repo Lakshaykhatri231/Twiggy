@@ -1,0 +1,377 @@
+"use client";
+
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport, type UIMessage } from "ai";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { rupees } from "@/lib/api";
+import { KotChit, PreviewChit } from "./kot-chit";
+import { LiveOrder } from "./live-order";
+import { Markdown } from "./markdown";
+import { TraceNote } from "./trace";
+import type { CartData, ConstraintsData, OrderData, PreviewData } from "./types";
+import { useSpeaker, VoiceInput } from "./voice";
+
+interface ProfileView {
+  name: string;
+  diet: string;
+  allergens: string[];
+  city: string;
+  delivery_address: string;
+  default_budget: number;
+}
+
+interface Suggestions {
+  usual: { has_history: boolean; suggestion: string; usual: { restaurant: { name: string }; dishes: { name: string }[] } | null };
+  headline: string;
+  meal_slot: string;
+  suggestions: { dish_id: string; name: string; price: number; restaurant_name: string; eta_minutes: number }[];
+}
+
+const DIET_LABEL: Record<string, string> = { veg: "Vegetarian", jain: "Jain", eggetarian: "Eggetarian", nonveg: "Non-veg" };
+const ALLERGEN_LABEL: Record<string, string> = { peanut: "peanut", tree_nut: "tree nuts", dairy: "dairy", gluten: "gluten", egg: "egg", soy: "soy", shellfish: "shellfish", fish: "fish", sesame: "sesame" };
+
+type AnyPart = UIMessage["parts"][number] & { type: string; data?: unknown; toolCallId?: string; state?: string };
+
+function isToolPart(p: AnyPart) {
+  return p.type === "dynamic-tool" || p.type.startsWith("tool-");
+}
+
+export function GenieChat({
+  conversationId,
+  initialMessages,
+  initialCart,
+  profile,
+  firstName,
+}: {
+  conversationId: string | null;
+  initialMessages: UIMessage[];
+  initialCart: CartData;
+  profile: ProfileView;
+  firstName: string | null;
+}) {
+  const [convId] = useState(() => conversationId ?? crypto.randomUUID());
+  const [cart, setCart] = useState<CartData>(initialCart);
+  const [constraints, setConstraints] = useState<ConstraintsData | null>(null);
+  const [input, setInput] = useState("");
+  const [lang, setLang] = useState<"en-IN" | "hi-IN">("en-IN");
+  const [sugg, setSugg] = useState<Suggestions | null>(null);
+  const speaker = useSpeaker(lang);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+
+  const [transport] = useState(
+    () =>
+      new DefaultChatTransport({
+        api: "/api/chat",
+        prepareSendMessagesRequest: ({ messages }) => ({ body: { id: convId, message: messages[messages.length - 1] } }),
+      }),
+  );
+
+  const { messages, sendMessage, status, error, clearError } = useChat({
+    id: convId,
+    messages: initialMessages,
+    transport,
+    onData: (part) => {
+      if (part.type === "data-cart") setCart(part.data as CartData);
+      if (part.type === "data-constraints") setConstraints(part.data as ConstraintsData);
+    },
+    onFinish: ({ message }) => {
+      const text = message.parts
+        .filter((p) => p.type === "text")
+        .map((p) => (p as { text: string }).text)
+        .join(" ");
+      speaker.speak(text);
+      if (!window.location.search.includes(convId)) window.history.replaceState(null, "", `/genie?c=${convId}`);
+    },
+  });
+
+  const busy = status === "submitted" || status === "streaming";
+
+  useEffect(() => {
+    if (initialMessages.length) return;
+    fetch("/api/suggestions")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => j && setSugg(j as Suggestions))
+      .catch(() => {});
+  }, [initialMessages.length]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, status]);
+
+  // The newest preview card is the only one with live buttons, and only until an order follows it.
+  const { activePreviewKey, orders } = useMemo(() => {
+    let active: string | null = null;
+    const os: OrderData[] = [];
+    messages.forEach((m, mi) =>
+      (m.parts as AnyPart[]).forEach((p, pi) => {
+        if (p.type === "data-preview") active = `${mi}:${pi}`;
+        if (p.type === "data-order") {
+          active = null;
+          os.push(p.data as OrderData);
+        }
+      }),
+    );
+    return { activePreviewKey: active, orders: os };
+  }, [messages]);
+
+  function send(text: string) {
+    const t = text.trim();
+    if (!t || busy) return;
+    clearError();
+    setInput("");
+    void sendMessage({ text: t });
+  }
+
+  const rules = [
+    DIET_LABEL[constraints?.diet ?? profile.diet],
+    ...[...new Set([...(profile.allergens ?? []), ...(constraints?.allergens ?? [])])].map((a) => `no ${ALLERGEN_LABEL[a] ?? a.replace(/_/g, " ")}`),
+    constraints?.maxTotal ? `under ${rupees(constraints.maxTotal)}` : null,
+    constraints?.maxEtaMinutes ? `within ${constraints.maxEtaMinutes} min` : null,
+    constraints?.minSpice ? "spicy" : null,
+    constraints?.maxSpice ? "mild" : null,
+  ].filter(Boolean) as string[];
+
+  return (
+    <main className="mx-auto w-full max-w-6xl flex-1 px-4 grid lg:grid-cols-[minmax(0,1fr)_340px] gap-8">
+      <section className="flex min-h-[calc(100dvh-3.5rem)] flex-col" aria-label="Conversation with Genie">
+        <div className="flex-1 space-y-6 py-6">
+          {messages.length === 0 && (
+            <Welcome firstName={firstName} sugg={sugg} profile={profile} onPick={send} />
+          )}
+          {messages.map((m, mi) =>
+            m.role === "user" ? (
+              <div key={m.id} className="flex justify-end">
+                <p className="max-w-[80%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-haldi px-4 py-2.5 text-[15px] text-[#1b1b17]">
+                  {(m.parts as AnyPart[]).map((p) => (p.type === "text" ? (p as { text: string }).text : "")).join("")}
+                </p>
+              </div>
+            ) : (
+              <AssistantMessage
+                key={m.id}
+                parts={m.parts as AnyPart[]}
+                mi={mi}
+                activePreviewKey={activePreviewKey}
+                onConfirm={(p) => send(p.requires_high_value_confirmation || p.over_budget ? `Yes, place it for ${rupees(p.total)}` : "Yes, place it")}
+                onEdit={() => {
+                  setInput("Change: ");
+                  inputRef.current?.focus();
+                }}
+              />
+            ),
+          )}
+          {status === "submitted" && <p className="text-sm text-ink-soft live-dot">Genie is reading the menus…</p>}
+          {error && (
+            <div role="alert" className="rounded-xl bg-mirch-50 px-4 py-3 text-sm text-mirch">
+              {error.message || "Something went wrong."} Your cart is unchanged.
+            </div>
+          )}
+          <div ref={endRef} />
+        </div>
+
+        <form
+          className="sticky bottom-0 -mx-4 border-t border-leaf-200 bg-leaf-50/95 px-4 pb-4 pt-3 backdrop-blur"
+          onSubmit={(e) => {
+            e.preventDefault();
+            send(input);
+          }}
+        >
+          <div className="flex items-end gap-2">
+            <VoiceInput lang={lang} disabled={busy} onInterim={setInput} onFinal={(t) => send(t)} />
+            <label className="sr-only" htmlFor="genie-input">
+              Message Genie
+            </label>
+            <textarea
+              id="genie-input"
+              ref={inputRef}
+              rows={1}
+              value={input}
+              maxLength={2000}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  send(input);
+                }
+              }}
+              placeholder={lang === "hi-IN" ? "Kuch teekha, 300 ke andar, bina peanut…" : "Something spicy under ₹300, no peanuts…"}
+              className="max-h-40 min-h-10 flex-1 resize-none rounded-2xl border border-leaf-200 bg-surface px-4 py-2 text-[15px] placeholder:text-steel focus:border-leaf-700 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={busy || !input.trim()}
+              className="h-10 rounded-full bg-leaf-700 px-5 text-sm font-medium text-leaf-50 hover:bg-leaf-800 disabled:opacity-40"
+            >
+              Send
+            </button>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-soft">
+            <label className="inline-flex items-center gap-1.5">
+              <input type="checkbox" checked={speaker.enabled} onChange={(e) => speaker.setEnabled(e.target.checked)} className="accent-[var(--leaf-700)]" />
+              Read replies aloud
+            </label>
+            <label className="inline-flex items-center gap-1.5">
+              Voice language
+              <select value={lang} onChange={(e) => setLang(e.target.value as "en-IN" | "hi-IN")} className="rounded border border-leaf-200 bg-surface px-1 py-0.5">
+                <option value="en-IN">English (India)</option>
+                <option value="hi-IN">Hindi / Hinglish</option>
+              </select>
+            </label>
+          </div>
+        </form>
+      </section>
+
+      <aside className="hidden lg:block" aria-label="Your order">
+        <div className="sticky top-20 space-y-6 py-6">
+          <div>
+            <p className="text-sm font-semibold mb-2">Genie follows these rules</p>
+            <ul className="flex flex-wrap gap-1.5">
+              {rules.map((r) => (
+                <li key={r} className="rounded-full border border-leaf-200 px-2.5 py-0.5 text-[13px] text-ink-soft">
+                  {r}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-ink-soft">Delivering to {profile.delivery_address}</p>
+          </div>
+          <KotChit cart={cart} />
+          {orders.length > 0 && (
+            <div className="space-y-3">
+              <p className="text-sm font-semibold">Live orders</p>
+              {orders.slice(-2).map((o) => (
+                <LiveOrder key={o.order_id} orderId={o.order_id} compact />
+              ))}
+            </div>
+          )}
+        </div>
+      </aside>
+
+      {/* Mobile cart strip */}
+      {!cart.empty && (
+        <div className="lg:hidden fixed bottom-[7.5rem] right-4 rounded-full bg-leaf-700 px-4 py-2 text-sm text-leaf-50 shadow-lg">
+          {cart.item_count} item{cart.item_count === 1 ? "" : "s"} · {rupees(cart.total)}
+        </div>
+      )}
+    </main>
+  );
+}
+
+function AssistantMessage({
+  parts,
+  mi,
+  activePreviewKey,
+  onConfirm,
+  onEdit,
+}: {
+  parts: AnyPart[];
+  mi: number;
+  activePreviewKey: string | null;
+  onConfirm: (p: PreviewData) => void;
+  onEdit: () => void;
+}) {
+  // group consecutive tool calls into one "kitchen notes" block
+  const blocks: { kind: "tools" | "part"; items: { p: AnyPart; pi: number }[] }[] = [];
+  parts.forEach((p, pi) => {
+    if (p.type === "step-start" || p.type === "data-cart" || p.type === "data-constraints" || p.type === "data-order-status" || p.type === "reasoning") return;
+    if (isToolPart(p)) {
+      const last = blocks[blocks.length - 1];
+      if (last?.kind === "tools") last.items.push({ p, pi });
+      else blocks.push({ kind: "tools", items: [{ p, pi }] });
+    } else blocks.push({ kind: "part", items: [{ p, pi }] });
+  });
+
+  return (
+    <div className="max-w-[92%] space-y-2">
+      {blocks.map((b, bi) => {
+        if (b.kind === "tools") {
+          return (
+            <div key={bi} className="border-l-2 border-leaf-200 pl-2">
+              {b.items.map(({ p }) => (
+                <TraceNote key={p.toolCallId} part={p as never} />
+              ))}
+            </div>
+          );
+        }
+        const { p, pi } = b.items[0];
+        if (p.type === "text") {
+          const text = (p as { text: string }).text;
+          return text.trim() ? (
+            <div key={bi} className="text-[15px] leading-relaxed text-ink">
+              <Markdown text={text} />
+            </div>
+          ) : null;
+        }
+        if (p.type === "data-preview") {
+          return <PreviewChit key={bi} preview={p.data as PreviewData} active={activePreviewKey === `${mi}:${pi}`} onConfirm={() => onConfirm(p.data as PreviewData)} onEdit={onEdit} />;
+        }
+        if (p.type === "data-order") {
+          return (
+            <div key={bi} className="max-w-md">
+              <LiveOrder orderId={(p.data as OrderData).order_id} />
+            </div>
+          );
+        }
+        return null;
+      })}
+    </div>
+  );
+}
+
+function Welcome({ firstName, sugg, profile, onPick }: { firstName: string | null; sugg: Suggestions | null; profile: ProfileView; onPick: (t: string) => void }) {
+  const usual = sugg?.usual?.usual;
+  const starters = [
+    "Something spicy under ₹300, delivered in 30 minutes",
+    "Biryani for 4 people under ₹1,200",
+    "Kuch meetha chahiye, 150 ke andar",
+    "What’s good for a rainy evening?",
+  ];
+  return (
+    <div className="pt-8 sm:pt-14">
+      <h1 className="text-4xl sm:text-5xl font-extrabold tracking-[-0.03em] leading-[1.05]">
+        {firstName ? `${firstName}, what are you hungry for?` : "What are you hungry for?"}
+      </h1>
+      <p className="mt-3 text-ink-soft max-w-prose">
+        Say it the way you’d tell a friend. Genie only shows you {DIET_LABEL[profile.diet]?.toLowerCase()} dishes
+        {profile.allergens.length ? ` without ${profile.allergens.map((a) => ALLERGEN_LABEL[a] ?? a).join(" or ")}` : ""}, and asks before ordering anything.
+      </p>
+      {usual && (
+        <button
+          type="button"
+          onClick={() => onPick("Order my usual")}
+          className="mt-6 block w-full max-w-md rounded-2xl border border-leaf-700 bg-leaf-100 px-4 py-3 text-left hover:bg-leaf-200"
+        >
+          <span className="block font-semibold">Your usual from {usual.restaurant.name}</span>
+          <span className="block text-sm text-ink-soft">{usual.dishes.map((d) => d.name).join(", ")}</span>
+        </button>
+      )}
+      {sugg && sugg.suggestions.length > 0 && (
+        <div className="mt-8">
+          <p className="text-sm font-semibold">{sugg.headline}</p>
+          <ul className="mt-2 grid sm:grid-cols-2 gap-2">
+            {sugg.suggestions.slice(0, 4).map((s) => (
+              <li key={s.dish_id}>
+                <button
+                  type="button"
+                  onClick={() => onPick(`I'd like ${s.name} from ${s.restaurant_name}`)}
+                  className="w-full rounded-xl border border-leaf-200 px-3 py-2 text-left hover:border-leaf-700"
+                >
+                  <span className="block font-medium">{s.name}</span>
+                  <span className="block text-xs text-ink-soft">
+                    {s.restaurant_name}, {rupees(s.price)}, ~{s.eta_minutes} min
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="mt-8 flex flex-wrap gap-2">
+        {starters.map((s) => (
+          <button key={s} type="button" onClick={() => onPick(s)} className="rounded-full border border-leaf-200 px-3 py-1.5 text-sm text-ink-soft hover:border-leaf-700 hover:text-ink">
+            {s}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
