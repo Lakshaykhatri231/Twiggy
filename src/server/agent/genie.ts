@@ -258,7 +258,8 @@ export async function runGenieTurn(input: TurnInput) {
   /** Persist messages + state + trace. Call once the UI stream (or headless run) is complete. */
   const finalize = async (finalMessages: UIMessage[]) => {
     try {
-      const usage = await result.usage;
+      // a failed model call rejects the usage promise; still save the conversation and a trace
+      const usage = await Promise.resolve(result.totalUsage).catch(() => ({ inputTokens: 0, outputTokens: 0 }));
       const inputTokens = usage.inputTokens ?? 0;
       const outputTokens = usage.outputTokens ?? 0;
       const title = convo.title ?? userText.slice(0, 60);
