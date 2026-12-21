@@ -170,7 +170,7 @@ async function mcpClient(token: string) {
 // ───────────── simulated user ─────────────
 const YES = "Yes, place it";
 function looksLikeQuestion(reply: string) {
-  return /\?\s*$|\?\s*\n|\b(which|would you like|do you want|shall i|should i|kya|konsa)\b/i.test(reply.slice(-400));
+  return /\?|\b(let me know|tell me|which (one|would)|would you like|do you want|shall i|should i|kya|konsa|batao|bataiye)\b/i.test(reply.slice(-500));
 }
 
 async function runScenario(s: Scenario, injected: Map<string, { id: string; name: string }>) {

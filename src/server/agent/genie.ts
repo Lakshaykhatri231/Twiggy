@@ -8,18 +8,19 @@
  * The same `runGenieTurn` powers the web chat (streamed) and the eval script (headless).
  */
 import { createMCPClient, type MCPClient } from "@ai-sdk/mcp";
-import { google } from "@ai-sdk/google";
 import { convertToModelMessages, isStepCount, streamText, type ToolSet, type UIMessage } from "ai";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import { agentTraces, conversations, orders } from "../db/schema";
 import { viewCart } from "../domain/cart";
+import { catalog } from "../domain/catalog";
 import { getUsual } from "../domain/memory";
 import { getProfile } from "../domain/profile";
 import { TwiggyError } from "../domain/errors";
 import { classifyReply, extractTurnConstraints, needsClarification, type Reply } from "./constraints";
 import { placeOrderGate } from "./gates";
 import { buildInstructions } from "./prompt";
+import { googleOptions, llm, modelId } from "./model";
 import { mergeTurn, parseState, type GenieState } from "./state";
 
 export const GUARDRAIL_CODES = new Set([
@@ -34,9 +35,7 @@ export const GUARDRAIL_CODES = new Set([
   "CART_RESTAURANT_CONFLICT",
 ]);
 
-export function modelId() {
-  return process.env.LLM_MODEL || "gemini-3.5-flash";
-}
+export { modelId } from "./model";
 
 /** USD per 1M tokens. Defaults are an assumption for a Gemini Flash-class model; override via env. */
 export function priceTable() {
@@ -227,7 +226,8 @@ export async function runGenieTurn(input: TurnInput) {
 
   emit({ type: "data-constraints", id: "constraints", data: { ...state.constraints, profileAllergens: profile.allergens, diet: profile.diet }, transient: false });
 
-  const instructions = buildInstructions(profile, state, cart, { clarifyReason, usual, now: input.now });
+  const cuisines = clarifyReason ? [...new Set((await catalog()).restaurants.filter((r) => r.city === profile.city && r.isOpen).map((r) => r.cuisine))] : [];
+  const instructions = buildInstructions(profile, state, cart, { clarifyReason, usual, now: input.now, cuisines });
   const messages = [...history, input.message].slice(-40);
 
   // ── tools: Twiggy MCP, wrapped with the code gates ──
@@ -244,7 +244,7 @@ export async function runGenieTurn(input: TurnInput) {
   }
 
   const result = streamText({
-    model: google(modelId()),
+    model: llm(),
     instructions,
     messages: await convertToModelMessages(messages, { tools, ignoreIncompleteToolCalls: true }),
     tools,
@@ -252,7 +252,7 @@ export async function runGenieTurn(input: TurnInput) {
     toolCallConcurrency: 1,
     stopWhen: isStepCount(10),
     temperature: 0.2,
-    providerOptions: modelId().startsWith("gemini-3") || modelId().startsWith("gemini-4") ? { google: { thinkingConfig: { thinkingLevel: "low" } } } : undefined,
+    providerOptions: googleOptions(),
   });
 
   /** Persist messages + state + trace. Call once the UI stream (or headless run) is complete. */

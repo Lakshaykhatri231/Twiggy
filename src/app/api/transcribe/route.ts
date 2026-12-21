@@ -1,9 +1,8 @@
 /** Voice fallback for browsers without the Web Speech API: Gemini transcribes short clips (EN / HI / Hinglish). */
-import { google } from "@ai-sdk/google";
 import { generateText } from "ai";
 import { clientIp, rateLimit } from "@/server/auth/rate-limit";
 import { requireSession } from "@/server/auth/session";
-import { modelId } from "@/server/agent/genie";
+import { llm } from "@/server/agent/model";
 import { TwiggyError } from "@/server/domain/errors";
 import { errorResponse, json } from "@/server/http/respond";
 
@@ -19,7 +18,7 @@ export async function POST(req: Request) {
     if (audio.size > 4 * 1024 * 1024) throw new TwiggyError("VALIDATION_ERROR", "Recording is too long (max ~1 minute).");
     const data = new Uint8Array(await audio.arrayBuffer());
     const { text } = await generateText({
-      model: google(modelId()),
+      model: llm(),
       instructions:
         "Transcribe the user's spoken food order exactly. It may be English, Hindi or Hinglish. Write Hindi words in Latin script (Hinglish), keep numbers as digits, output only the transcript. If there is no speech, output nothing.",
       messages: [{ role: "user", content: [{ type: "file", data, mediaType: (audio.type || "audio/webm").split(";")[0] }] }],
