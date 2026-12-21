@@ -1,0 +1,40 @@
+/**
+ * Genie's confirmation gate — runs in code before place_order ever reaches Twiggy.
+ *
+ * The model cannot satisfy it by "saying" the user agreed: it reads the persisted
+ * turn counter + the classification of the user's REAL latest message.
+ */
+import { HIGH_VALUE_THRESHOLD } from "../domain/guardrails";
+import type { Reply } from "./constraints";
+import type { GenieState } from "./state";
+
+export type GateResult =
+  | { allow: true; confirmHighValue: boolean }
+  | { allow: false; code: "USER_CONFIRMATION_REQUIRED"; message: string; recordReconfirm?: boolean };
+
+export function placeOrderGate(state: GenieState, confirmationId: string | undefined, latestReply: Reply): GateResult {
+  const pv = state.lastPreview;
+  const deny = (message: string, recordReconfirm = false): GateResult => ({ allow: false, code: "USER_CONFIRMATION_REQUIRED", message, recordReconfirm });
+
+  if (!pv) return deny("No order preview has been shown. Call preview_order, show the summary to the user and wait for their yes.");
+  if (pv.turn >= state.turn) {
+    return deny("The user has not seen this preview yet. Show them the summary (items, total, ETA, address), ask for confirmation, and wait for their reply.");
+  }
+  if (confirmationId !== pv.id) {
+    return deny("Use the confirmation_id of the latest preview the user saw. If the cart changed, call preview_order again and re-confirm.");
+  }
+  if (latestReply !== "affirmative") {
+    return deny("The user's latest message is not a clear yes to the preview. Ask whether they want to place the order (or what to change), then wait.");
+  }
+  if (pv.highValue || pv.overBudget) {
+    const confirmedAgain = state.reconfirmForPreview === pv.id && state.reconfirmAskedTurn != null && state.reconfirmAskedTurn < state.turn;
+    if (!confirmedAgain) {
+      const why = pv.highValue ? `above ₹${HIGH_VALUE_THRESHOLD}` : "above the user's usual budget";
+      return deny(
+        `The total ₹${pv.total} is ${why}. Twiggy requires a second confirmation: ask the user to confirm the exact amount ₹${pv.total} once more, then wait for their reply.`,
+        true,
+      );
+    }
+  }
+  return { allow: true, confirmHighValue: pv.highValue };
+}

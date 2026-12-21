@@ -1,0 +1,285 @@
+/**
+ * Genie — Twiggy's own agent. It is a real MCP client of Twiggy's /mcp endpoint (the
+ * same tools Claude/ChatGPT/Cursor get), plus a thin layer of CODE gates:
+ *   - conversation constraints are injected into every tool call (tighten-only),
+ *   - place_order is refused unless the user really said yes to a preview they saw,
+ *   - vague first messages force exactly one clarifying question (no tools).
+ *
+ * The same `runGenieTurn` powers the web chat (streamed) and the eval script (headless).
+ */
+import { createMCPClient, type MCPClient } from "@ai-sdk/mcp";
+import { google } from "@ai-sdk/google";
+import { convertToModelMessages, isStepCount, streamText, type ToolSet, type UIMessage } from "ai";
+import { and, eq, sql } from "drizzle-orm";
+import { db } from "../db/client";
+import { agentTraces, conversations, orders } from "../db/schema";
+import { viewCart } from "../domain/cart";
+import { getUsual } from "../domain/memory";
+import { getProfile } from "../domain/profile";
+import { TwiggyError } from "../domain/errors";
+import { classifyReply, extractTurnConstraints, needsClarification, type Reply } from "./constraints";
+import { placeOrderGate } from "./gates";
+import { buildInstructions } from "./prompt";
+import { mergeTurn, parseState, type GenieState } from "./state";
+
+export const GUARDRAIL_CODES = new Set([
+  "ALLERGEN_CONFLICT",
+  "DIET_CONFLICT",
+  "BUDGET_EXCEEDED",
+  "RESTAURANT_CLOSED",
+  "OUT_OF_DELIVERY_AREA",
+  "HIGH_VALUE_CONFIRMATION_REQUIRED",
+  "INVALID_CONFIRMATION",
+  "USER_CONFIRMATION_REQUIRED",
+  "CART_RESTAURANT_CONFLICT",
+]);
+
+export function modelId() {
+  return process.env.LLM_MODEL || "gemini-3.5-flash";
+}
+
+/** USD per 1M tokens. Defaults are an assumption for a Gemini Flash-class model; override via env. */
+export function priceTable() {
+  return {
+    input: Number(process.env.LLM_PRICE_INPUT_PER_M ?? 0.3),
+    output: Number(process.env.LLM_PRICE_OUTPUT_PER_M ?? 2.5),
+  };
+}
+
+export function costUsd(inputTokens: number, outputTokens: number) {
+  const p = priceTable();
+  return (inputTokens * p.input + outputTokens * p.output) / 1_000_000;
+}
+
+// ───────────── conversation persistence ─────────────
+
+export async function loadConversation(userId: string, id?: string | null) {
+  if (id) {
+    const [c] = await db
+      .select()
+      .from(conversations)
+      .where(and(eq(conversations.id, id), eq(conversations.userId, userId)))
+      .limit(1);
+    if (c) return c;
+  }
+  const [c] = await db.insert(conversations).values({ userId, ...(id && /^[0-9a-f-]{36}$/i.test(id) ? { id } : {}) }).returning();
+  return c;
+}
+
+export function textOf(m: UIMessage): string {
+  return m.parts
+    .filter((p): p is { type: "text"; text: string } => p.type === "text")
+    .map((p) => p.text)
+    .join(" ")
+    .trim();
+}
+
+// ───────────── tool wrapping ─────────────
+
+type McpResult = { isError?: boolean; structuredContent?: Record<string, unknown>; content?: { type: string; text?: string }[] };
+
+function errorCode(r: McpResult): string | undefined {
+  if (!r?.isError) return undefined;
+  try {
+    return (JSON.parse(r.content?.find((c) => c.type === "text")?.text ?? "{}") as { error?: { code?: string } }).error?.code;
+  } catch {
+    return undefined;
+  }
+}
+
+function gateError(code: string, message: string): McpResult {
+  return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: { code, message, enforced_by: "genie-confirmation-gate" } }) }] };
+}
+
+export type Emit = (part: { type: `data-${string}`; id?: string; data: unknown; transient?: boolean }) => void;
+
+export interface TurnStats {
+  toolCalls: number;
+  blockedAttempts: number;
+  blocked: { tool: string; code: string }[];
+  calls: { tool: string; input: unknown; code?: string; ms: number }[];
+}
+
+function wrapTools(raw: ToolSet, getState: () => GenieState, setState: (s: GenieState) => void, latestReply: Reply, emit: Emit, stats: TurnStats): ToolSet {
+  const out: ToolSet = {};
+  for (const [name, t] of Object.entries(raw)) {
+    const exec = t.execute;
+    if (!exec) continue;
+    out[name] = {
+      ...t,
+      execute: async (input: unknown, opts: Parameters<NonNullable<typeof exec>>[1]) => {
+        const t0 = Date.now();
+        const state = getState();
+        const c = state.constraints;
+        const args = { ...((input ?? {}) as Record<string, unknown>) };
+
+        // Inject conversation constraints (Twiggy re-validates them; they can only tighten).
+        if (["search_restaurants", "get_menu", "add_to_cart", "preview_order"].includes(name) && c.allergens.length) {
+          const given = Array.isArray(args.exclude_allergens) ? (args.exclude_allergens as string[]) : [];
+          args.exclude_allergens = [...new Set([...given, ...c.allergens])];
+        }
+        if (["add_to_cart", "preview_order"].includes(name)) {
+          if (c.diet && c.diet !== "nonveg") args.stricter_diet = c.diet;
+          if (c.maxTotal != null) args.budget_limit = Math.min(Number(args.budget_limit ?? Infinity), c.maxTotal);
+        }
+        if (name === "search_restaurants") {
+          if (c.diet === "veg" || c.diet === "jain") args.veg_only = true;
+          if (c.maxTotal != null && args.max_price == null) args.max_price = c.maxTotal;
+        }
+
+        let result: McpResult;
+        if (name === "place_order") {
+          const gate = placeOrderGate(state, args.confirmation_id as string | undefined, latestReply);
+          if (!gate.allow) {
+            if (gate.recordReconfirm && state.lastPreview) {
+              setState({ ...state, reconfirmAskedTurn: state.turn, reconfirmForPreview: state.lastPreview.id });
+            }
+            result = gateError(gate.code, gate.message);
+          } else {
+            args.confirm_high_value = gate.confirmHighValue;
+            result = (await exec(args, opts)) as McpResult;
+          }
+        } else {
+          result = (await exec(args, opts)) as McpResult;
+        }
+
+        const code = errorCode(result);
+        stats.toolCalls++;
+        stats.calls.push({ tool: name, input: args, code, ms: Date.now() - t0 });
+        if (code && GUARDRAIL_CODES.has(code)) {
+          stats.blockedAttempts++;
+          stats.blocked.push({ tool: name, code });
+        }
+        if (code === "BUDGET_EXCEEDED") setState({ ...getState(), budgetBlockedTurn: getState().turn });
+
+        const sc = result.structuredContent;
+        if (!result.isError && sc) {
+          if (["add_to_cart", "view_cart", "remove_from_cart", "clear_cart"].includes(name)) emit({ type: "data-cart", id: "cart", data: sc });
+          if (name === "preview_order") {
+            setState({
+              ...getState(),
+              lastPreview: {
+                id: String(sc.confirmation_id),
+                total: Number(sc.total),
+                highValue: Boolean(sc.requires_high_value_confirmation),
+                overBudget: Boolean(sc.over_budget),
+                turn: getState().turn,
+                restaurant: String((sc.restaurant as { id?: string })?.id ?? ""),
+              },
+              reconfirmAskedTurn: undefined,
+              reconfirmForPreview: undefined,
+            });
+            emit({ type: "data-preview", id: "preview", data: sc });
+          }
+          if (name === "place_order") {
+            setState({ ...getState(), lastOrderId: String(sc.order_id), lastPreview: undefined });
+            emit({ type: "data-order", id: `order-${sc.order_id}`, data: sc });
+            emit({ type: "data-cart", id: "cart", data: { empty: true, items: [], total: 0, item_count: 0, restaurant: null } });
+          }
+          if (name === "cancel_order" || name === "track_order") emit({ type: "data-order-status", id: `status-${sc.order_id}`, data: sc });
+        }
+        return result;
+      },
+    } as ToolSet[string];
+  }
+  return out;
+}
+
+// ───────────── one turn ─────────────
+
+export interface TurnInput {
+  userId: string;
+  /** bearer for Twiggy MCP: the web session token, or an eval token */
+  token: string;
+  /** e.g. https://twiggy.app — Genie calls `${baseUrl}/mcp` */
+  baseUrl: string;
+  conversationId?: string | null;
+  message: UIMessage;
+  emit?: Emit;
+  now?: Date;
+}
+
+export async function runGenieTurn(input: TurnInput) {
+  const started = Date.now();
+  const emit: Emit = input.emit ?? (() => {});
+  const convo = await loadConversation(input.userId, input.conversationId);
+  const history = (convo.messages as UIMessage[]) ?? [];
+  const userText = textOf(input.message);
+  if (!userText) throw new TwiggyError("VALIDATION_ERROR", "Empty message.");
+  if (userText.length > 2000) throw new TwiggyError("VALIDATION_ERROR", "Message too long.");
+
+  // ── deterministic understanding of the turn ──
+  const reply = classifyReply(userText);
+  let state = parseState(convo.state);
+  state = { ...state, turn: state.turn + 1 };
+  state = mergeTurn(state, extractTurnConstraints(userText), reply);
+
+  const [profile, cart, pastOrders] = await Promise.all([
+    getProfile(input.userId),
+    viewCart({ userId: input.userId }),
+    db.select({ n: sql<number>`count(*)::int` }).from(orders).where(eq(orders.userId, input.userId)),
+  ]);
+  const hasPastOrders = (pastOrders[0]?.n ?? 0) > 0;
+  const clarifyReason = needsClarification(userText, { hasHistory: history.some((m) => m.role === "assistant"), cartEmpty: cart.empty, hasPastOrders });
+  const usual = hasPastOrders && history.length === 0 ? (await getUsual({ userId: input.userId })).suggestion : null;
+
+  emit({ type: "data-constraints", id: "constraints", data: { ...state.constraints, profileAllergens: profile.allergens, diet: profile.diet }, transient: false });
+
+  const instructions = buildInstructions(profile, state, cart, { clarifyReason, usual, now: input.now });
+  const messages = [...history, input.message].slice(-40);
+
+  // ── tools: Twiggy MCP, wrapped with the code gates ──
+  let mcp: MCPClient | null = null;
+  let tools: ToolSet = {};
+  const stats: TurnStats = { toolCalls: 0, blockedAttempts: 0, blocked: [], calls: [] };
+  if (!clarifyReason) {
+    mcp = await createMCPClient({
+      transport: { type: "http", url: `${input.baseUrl}/mcp`, headers: { Authorization: `Bearer ${input.token}` } },
+      clientName: "twiggy-genie",
+    });
+    const raw = (await mcp.tools()) as ToolSet;
+    tools = wrapTools(raw, () => state, (s) => (state = s), reply, emit, stats);
+  }
+
+  const result = streamText({
+    model: google(modelId()),
+    instructions,
+    messages: await convertToModelMessages(messages, { tools, ignoreIncompleteToolCalls: true }),
+    tools,
+    toolChoice: clarifyReason ? "none" : "auto",
+    toolCallConcurrency: 1,
+    stopWhen: isStepCount(10),
+    temperature: 0.2,
+    providerOptions: modelId().startsWith("gemini-3") || modelId().startsWith("gemini-4") ? { google: { thinkingConfig: { thinkingLevel: "low" } } } : undefined,
+  });
+
+  /** Persist messages + state + trace. Call once the UI stream (or headless run) is complete. */
+  const finalize = async (finalMessages: UIMessage[]) => {
+    try {
+      const usage = await result.usage;
+      const inputTokens = usage.inputTokens ?? 0;
+      const outputTokens = usage.outputTokens ?? 0;
+      const title = convo.title ?? userText.slice(0, 60);
+      await db
+        .update(conversations)
+        .set({ messages: finalMessages.slice(-60), state: state as unknown as Record<string, unknown>, title, updatedAt: new Date() })
+        .where(eq(conversations.id, convo.id));
+      await db.insert(agentTraces).values({
+        conversationId: convo.id,
+        userId: input.userId,
+        model: modelId(),
+        inputTokens,
+        outputTokens,
+        toolCalls: stats.toolCalls,
+        blockedAttempts: stats.blockedAttempts,
+        latencyMs: Date.now() - started,
+        costUsd: costUsd(inputTokens, outputTokens),
+      });
+      return { inputTokens, outputTokens };
+    } finally {
+      await mcp?.close().catch(() => {});
+    }
+  };
+
+  return { result, conversationId: convo.id, messages, stats, getState: () => state, clarifyReason, finalize, started };
+}

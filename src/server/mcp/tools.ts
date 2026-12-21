@@ -15,6 +15,8 @@ import { cancelOrder, orderHistory, placeOrder, previewOrder, trackOrder } from 
 import { getProfile, presentProfile } from "../domain/profile";
 import { getMenu, searchRestaurants, type Ctx } from "../domain/search";
 import { getSuggestions, getUsual } from "../domain/memory";
+import { normalizeAllergens } from "../domain/allergens";
+import type { Constraints } from "../domain/guardrails";
 
 // ───────────── shared output fragments ─────────────
 
@@ -89,6 +91,12 @@ async function run<T extends object>(fn: () => Promise<T>, summarize: (d: T) => 
 }
 
 const rupees = (n: number) => `₹${n}`;
+
+/** Conversation-level constraints from the client: normalised and tighten-only (applied via guardrails.tighten). */
+function extraConstraints(allergens?: string[], diet?: "veg" | "jain" | "eggetarian"): Partial<Constraints> | undefined {
+  if (!allergens?.length && !diet) return undefined;
+  return { allergens: normalizeAllergens(allergens ?? []).allergens, diet };
+}
 
 // ───────────── registration ─────────────
 
@@ -187,13 +195,18 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
         mode: z.enum(["add", "set"]).optional(),
         replace_cart: z.boolean().optional().describe("Clear a cart from another restaurant first (only after the user agrees)"),
         budget_limit: z.number().int().min(1).max(100000).optional().describe("User's stated max total in ₹; the add fails if the cart would exceed it"),
+        exclude_allergens: z.array(z.string().max(30)).max(10).optional().describe("Allergens the user mentioned in conversation (adds to profile allergens; can never remove them)"),
+        stricter_diet: z.enum(["veg", "jain", "eggetarian"]).optional().describe("Diet the user asked for in conversation, if stricter than their profile"),
       }),
       outputSchema: cartView.extend({ change: z.looseObject({ dish_id: z.string(), action: z.string(), quantity: z.number() }) }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (args, ctx) =>
       run(
-        () => addToCart(resolve(ctx), args),
+        () => {
+          const { exclude_allergens, stricter_diet, ...input } = args;
+          return addToCart(resolve(ctx), input, { extra: extraConstraints(exclude_allergens, stricter_diet) });
+        },
         (d) => `${d.change.name} ${d.change.action} (qty ${d.change.quantity}). Cart total ${rupees(d.total)} for ${d.item_count} item(s).`,
       ),
   );
@@ -224,6 +237,8 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
         "Re-validate the cart and produce the final order summary (items, total, ETA, delivery address) with a confirmation_id valid for 10 minutes. Show this summary to the user and get an explicit yes before calling place_order. If requires_high_value_confirmation is true (total above ₹2,000) the user must confirm the amount a second time. Any cart change invalidates the confirmation_id.",
       inputSchema: z.object({
         budget_limit: z.number().int().min(1).max(100000).optional().describe("User's stated max total in ₹ (preview fails if exceeded)"),
+        exclude_allergens: z.array(z.string().max(30)).max(10).optional().describe("Allergens mentioned in conversation (re-checked against every cart item)"),
+        stricter_diet: z.enum(["veg", "jain", "eggetarian"]).optional(),
       }),
       outputSchema: z.looseObject({
         confirmation_id: z.string(),
@@ -241,7 +256,7 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
     },
     async (args, ctx) =>
       run(
-        () => previewOrder(resolve(ctx), { budget_limit: args.budget_limit }),
+        () => previewOrder(resolve(ctx), { budget_limit: args.budget_limit, extra: extraConstraints(args.exclude_allergens, args.stricter_diet) }),
         (d) =>
           `Order preview: ${d.items.map((i) => `${i.quantity}× ${i.name}`).join(", ")} from ${d.restaurant.name}. Total ${rupees(d.total)}, ETA ~${d.eta_minutes} min, deliver to ${d.deliver_to}. ${d.instructions_for_assistant}`,
       ),

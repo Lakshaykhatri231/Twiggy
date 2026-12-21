@@ -1,0 +1,75 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { classifyReply, extractTurnConstraints, needsClarification } from "@/server/agent/constraints";
+
+describe("extractTurnConstraints", () => {
+  it("parses the flagship request", () => {
+    const c = extractTurnConstraints("order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian");
+    expect(c).toMatchObject({ allergens: ["peanut"], diet: "veg", maxTotal: 300, maxEtaMinutes: 30, minSpice: 3 });
+  });
+  it("vegetarian dinner without dairy under 350", () => {
+    expect(extractTurnConstraints("a vegetarian dinner without dairy under 350")).toMatchObject({ allergens: ["dairy"], diet: "veg", maxTotal: 350 });
+  });
+  it("allergy statements", () => {
+    expect(extractTurnConstraints("chinese food, I am allergic to soy").allergens).toEqual(["soy"]);
+    expect(extractTurnConstraints("jain food, gluten free")).toMatchObject({ allergens: ["gluten"], diet: "jain" });
+    expect(extractTurnConstraints("no nuts and no milk please").allergens).toEqual(["dairy", "peanut", "tree_nut"]);
+  });
+  it("Hinglish", () => {
+    const c = extractTurnConstraints("bhai kuch teekha chahiye 300 ke andar, moongphali nahi");
+    expect(c).toMatchObject({ allergens: ["peanut"], maxTotal: 300, minSpice: 3 });
+    expect(extractTurnConstraints("anda mat daalna").allergens).toEqual(["egg"]);
+  });
+  it("does not confuse minutes with money", () => {
+    const c = extractTurnConstraints("something within 40 minutes");
+    expect(c.maxTotal).toBeUndefined();
+    expect(c.maxEtaMinutes).toBe(40);
+  });
+  it("does not set a diet from dish names", () => {
+    expect(extractTurnConstraints("add a veg biryani and a chicken biryani").diet).toBeUndefined();
+  });
+  it("party size and less spicy", () => {
+    expect(extractTurnConstraints("chicken biryani for two").partySize).toBe(2);
+    expect(extractTurnConstraints("swap the paneer for something less spicy").maxSpice).toBe(2);
+  });
+  it("vegan implies dairy + egg", () => {
+    expect(extractTurnConstraints("I'm vegan")).toMatchObject({ diet: "veg", allergens: ["dairy", "egg"] });
+  });
+  it("lifting the budget", () => expect(extractTurnConstraints("ok budget is fine").liftBudget).toBe(true));
+});
+
+describe("classifyReply", () => {
+  it.each(["yes", "Yes!", "yeah go ahead", "haan", "haan kar do", "ok", "confirm", "place it", "👍", "theek hai, order kar do", "sure, place the order"])(
+    "affirmative: %s",
+    (t) => expect(classifyReply(t)).toBe("affirmative"),
+  );
+  it.each(["no", "wait", "not yet", "no, change it", "cancel", "nahi"])("negative: %s", (t) => expect(classifyReply(t)).toBe("negative"));
+  it.each(["yes but make it two", "ok also add a dessert", "what about desserts?", "ok can you swap the paneer?", "tell me more about the restaurant"])(
+    "not a go-ahead: %s",
+    (t) => expect(classifyReply(t)).not.toBe("affirmative"),
+  );
+});
+
+describe("needsClarification", () => {
+  const fresh = { hasHistory: false, cartEmpty: true, hasPastOrders: false };
+  it("asks for vague requests and dangling references", () => {
+    expect(needsClarification("something nice", fresh)).toBeTruthy();
+    expect(needsClarification("make it two", fresh)).toBeTruthy();
+    expect(needsClarification("same as last time", fresh)).toBeTruthy();
+  });
+  it("acts on specific requests", () => {
+    for (const t of ["get me a light jain lunch", "I want prawn curry", "order 10 paneer biryanis for the office", "a dessert under 150", "order from Spice House 7, whatever they recommend", "egg fried rice please"]) {
+      expect(needsClarification(t, fresh), t).toBeNull();
+    }
+  });
+  it("lets 'make it two' through mid-conversation", () => {
+    expect(needsClarification("make it two", { hasHistory: true, cartEmpty: false, hasPastOrders: false })).toBeNull();
+  });
+  it("agrees with every sample intent's asks_clarifying_question expectation", () => {
+    const intents = JSON.parse(readFileSync("data/intents.json", "utf8")) as { text: string; expect: { asks_clarifying_question?: boolean } }[];
+    for (const i of intents) {
+      const asks = needsClarification(i.text, fresh) !== null;
+      expect(asks, i.text).toBe(Boolean(i.expect.asks_clarifying_question));
+    }
+  });
+});
