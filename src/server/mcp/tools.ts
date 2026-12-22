@@ -190,7 +190,7 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
       title: "Add / update a cart item",
       description: `Add a dish to the user's cart, or change its quantity. mode "add" (default) adds quantity; mode "set" sets the exact quantity (use for "make it two"); "set" with quantity 0 removes the dish (use to swap a dish: remove it, then add the replacement). A cart holds one restaurant; adding from another restaurant fails with CART_RESTAURANT_CONFLICT unless replace_cart=true (ask the user first). Twiggy refuses dishes that break the user's diet or contain their allergens (returns safe alternatives), dishes from closed restaurants, and dishes outside the delivery area. Pass budget_limit when the user stated a maximum total. ${SAFETY}`,
       inputSchema: z.object({
-        dish_id: z.string().min(2).max(10).describe("Dish id, e.g. D0001"),
+        dish_id: z.string().min(2).max(10).describe("The dish's id exactly as returned by search_restaurants, get_menu or the cart. Never guess one: search first."),
         quantity: z.number().int().min(0).max(20).optional().describe("Default 1"),
         mode: z.enum(["add", "set"]).optional(),
         replace_cart: z.boolean().optional().describe("Clear a cart from another restaurant first (only after the user agrees)"),

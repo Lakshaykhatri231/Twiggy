@@ -82,3 +82,9 @@ A user answered the bill with "Karo karo, aaj toh khayenge yum yum" ("do it, tod
 **Change:** a message made only of yes words is still accepted in code. Any other answer to a bill goes to a small separate model call (`src/server/agent/reply.ts`) that has no tools and never sees menus. It only labels what Genie asked and what the user meant. `decideReply()` makes the decision in code, and a doubt, error or timeout is not a yes. `placeOrderGate` still requires a bill shown in an earlier turn, the latest confirmation id, and a second confirmation for large amounts.
 
 Our first version gave the model one combined instruction. It read "haan karo" in reply to "Shall I add Gulab Jamun?" as a yes to the bill, and rewording it made it miss real yeses. Separate labels combined in code fixed both.
+
+## 10. Genie added a dish nobody asked for (found while replaying failure 9)
+
+Asked for "Biryani Express 31 se ek Rasmalai Large", Genie sometimes skipped the search and called `add_to_cart` with `D0001`. That id came from the example in our own tool description ("Dish id, e.g. D0001"), and it is a real dish: Mysore Masala Dosa from another restaurant. In 6 of 9 replays the first call was this guess. No order went through with it, but the user saw the wrong dish.
+
+**Change:** `add_to_cart` is refused in code (`DISH_NOT_LOOKED_UP`) unless the id appeared in a tool result, the cart or a past order in this chat, and the example id is gone from the tool description.

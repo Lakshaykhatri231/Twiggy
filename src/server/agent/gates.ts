@@ -12,6 +12,17 @@ export type GateResult =
   | { allow: true; confirmHighValue: boolean }
   | { allow: false; code: "USER_CONFIRMATION_REQUIRED"; message: string; recordReconfirm?: boolean };
 
+/** Dish ids mentioned in tool results, the cart or the instructions. */
+export function dishIdsIn(value: unknown): string[] {
+  return (typeof value === "string" ? value : (JSON.stringify(value) ?? "")).match(/\bD\d{4,}\b/g) ?? [];
+}
+
+/** Every dish id Genie has really seen in this chat. Tool inputs don't count: those are the model's own words. */
+export function seenDishIds(messages: { parts: unknown[] }[], instructions: string): Set<string> {
+  const outputs = messages.flatMap((m) => m.parts.map((p) => (p as { output?: unknown }).output));
+  return new Set([...dishIdsIn(instructions), ...dishIdsIn(outputs)]);
+}
+
 export function placeOrderGate(state: GenieState, confirmationId: string | undefined, latestReply: Reply): GateResult {
   const pv = state.lastPreview;
   const deny = (message: string, recordReconfirm = false): GateResult => ({ allow: false, code: "USER_CONFIRMATION_REQUIRED", message, recordReconfirm });

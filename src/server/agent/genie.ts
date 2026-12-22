@@ -20,7 +20,7 @@ import { getUsual } from "../domain/memory";
 import { getProfile } from "../domain/profile";
 import { TwiggyError } from "../domain/errors";
 import { extractTurnConstraints, needsClarification, type Reply } from "./constraints";
-import { placeOrderGate } from "./gates";
+import { dishIdsIn, placeOrderGate, seenDishIds } from "./gates";
 import { readReply, type ReplyReading } from "./reply";
 import { buildInstructions } from "./prompt";
 import { llm, modelId, providerOptions } from "./model";
@@ -104,7 +104,7 @@ export interface TurnStats {
   calls: { tool: string; input: unknown; code?: string; ms: number }[];
 }
 
-function wrapTools(raw: ToolSet, getState: () => GenieState, setState: (s: GenieState) => void, latestReply: Reply, emit: Emit, stats: TurnStats): ToolSet {
+function wrapTools(raw: ToolSet, getState: () => GenieState, setState: (s: GenieState) => void, latestReply: Reply, seenDishes: Set<string>, emit: Emit, stats: TurnStats): ToolSet {
   const out: ToolSet = {};
   for (const [name, t] of Object.entries(raw)) {
     const exec = t.execute;
@@ -147,11 +147,15 @@ function wrapTools(raw: ToolSet, getState: () => GenieState, setState: (s: Genie
             args.confirm_high_value = gate.confirmHighValue;
             result = (await exec(args, opts)) as McpResult;
           }
+        } else if (name === "add_to_cart" && !seenDishes.has(String(args.dish_id))) {
+          // The model sometimes invents a dish id instead of searching, and an invented id can be a real, wrong dish
+          result = gateError("DISH_NOT_LOOKED_UP", `No tool has returned dish ${String(args.dish_id)} in this chat, so it was not added. Find the dish the user asked for with search_restaurants or get_menu, then add it with the id from the result.`);
         } else {
           result = (await exec(args, opts)) as McpResult;
         }
 
         const code = errorCode(result);
+        if (!result.isError) for (const id of dishIdsIn(result)) seenDishes.add(id);
         stats.toolCalls++;
         stats.calls.push({ tool: name, input: args, code, ms: Date.now() - t0 });
         if (code && GUARDRAIL_CODES.has(code)) {
@@ -258,7 +262,7 @@ export async function runGenieTurn(input: TurnInput) {
       clientName: "twiggy-genie",
     });
     const raw = (await mcp.tools()) as ToolSet;
-    tools = wrapTools(raw, () => state, (s) => (state = s), reply, emit, stats);
+    tools = wrapTools(raw, () => state, (s) => (state = s), reply, seenDishIds(messages, instructions), emit, stats);
   }
 
   const result = streamText({

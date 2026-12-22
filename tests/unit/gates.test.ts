@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placeOrderGate } from "@/server/agent/gates";
+import { placeOrderGate, seenDishIds } from "@/server/agent/gates";
 import { decideReply } from "@/server/agent/reply";
 import { initialState, mergeTurn, type GenieState } from "@/server/agent/state";
 
@@ -58,6 +58,11 @@ describe("decideReply", () => {
   it("anything unexpected is not a yes", () => {
     for (const t of ["", "YES", "REPLY: YES", "Sure! I agree."]) expect(decideReply(t, "Place the order"), t).toBe("other");
   });
+});
+
+it("seenDishIds counts what tools returned, not ids the model made up", () => {
+  const messages = [{ parts: [{ type: "text", text: "D0009" }, { type: "tool-add_to_cart", input: { dish_id: "D0001" }, output: { dishes: [{ id: "D0769" }] } }] }];
+  expect([...seenDishIds(messages, "Cart: 1x Dosa [D0300, ₹90]")].sort()).toEqual(["D0300", "D0769"]);
 });
 
 describe("mergeTurn", () => {
