@@ -4,7 +4,7 @@ import { rupees } from "@/lib/api";
 import type { CartData, PreviewData } from "./types";
 
 /** The kitchen order ticket: live cart. Prints a new line whenever the cart changes. */
-export function KotChit({ cart, onGroup }: { cart: CartData | null; onGroup?: () => void }) {
+export function KotChit({ cart, onGroup, onEmpty }: { cart: CartData | null; onGroup?: () => void; onEmpty?: () => void }) {
   if (!cart || cart.empty) {
     return (
       <div className="chit px-5 py-6 text-[13px] leading-6">
@@ -44,6 +44,11 @@ export function KotChit({ cart, onGroup }: { cart: CartData | null; onGroup?: ()
       {onGroup && !cart.is_group_cart && (
         <button type="button" onClick={onGroup} className="mt-3 w-full rounded-md border border-dashed border-[#b9b6a8] py-1.5 text-[12px] hover:bg-[#f1efe6]">
           Invite friends to add items
+        </button>
+      )}
+      {onEmpty && (
+        <button type="button" onClick={onEmpty} className="mt-2 w-full text-center text-[12px] text-[#6b6a60] underline">
+          Empty cart
         </button>
       )}
     </div>

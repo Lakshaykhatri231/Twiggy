@@ -2,7 +2,7 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, rupees } from "@/lib/api";
 import { isLanguage, type Language } from "@/lib/language";
@@ -150,6 +150,15 @@ export function GenieChat({
     void sendMessage({ text: t }, { body: { language: lang } });
   }
 
+  const router = useRouter();
+  const emptyCart = () => api<CartData>("/api/cart", { method: "DELETE" }).then(setCart, () => {});
+  /** A new chat starts with an empty cart, unless friends have added their food to it. */
+  async function newChat() {
+    speaker.stop();
+    if (!cart.empty && !cart.items.some((i) => i.added_by)) await emptyCart();
+    router.push("/genie");
+  }
+
   const rules = [
     DIET_LABEL[constraints?.diet ?? profile.diet],
     ...[...new Set([...(profile.allergens ?? []), ...(constraints?.allergens ?? [])])].map((a) => `no ${ALLERGEN_LABEL[a] ?? a.replace(/_/g, " ")}`),
@@ -250,9 +259,9 @@ export function GenieChat({
               </select>
             </label>
             {messages.length > 0 && (
-              <Link href="/genie" prefetch={false} className="underline">
+              <button type="button" onClick={() => void newChat()} disabled={busy} className="underline disabled:opacity-50">
                 New chat
-              </Link>
+              </button>
             )}
             {speaker.state !== "idle" && (
               <button type="button" onClick={speaker.stop} className="underline">
@@ -278,6 +287,7 @@ export function GenieChat({
           </div>
           <KotChit
             cart={cart}
+            onEmpty={busy ? undefined : () => void emptyCart()}
             onGroup={async () => {
               try {
                 const r = await api<{ share_url: string }>("/api/groups", { method: "POST" });
