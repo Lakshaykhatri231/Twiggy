@@ -26,6 +26,11 @@ describe("simulator", () => {
     expect(transitionsBetween("PLACED", "PREPARING")).toEqual(["ACCEPTED", "PREPARING"]);
     expect(transitionsBetween("PREPARING", "ACCEPTED")).toEqual([]);
   });
+  it("always leaves a real-time cancel window, even on a fast demo clock", () => {
+    const fast = buildSchedule(t0, 15, 16, 0.1, 60);
+    expect(new Date(fast.PREPARING).getTime() - t0.getTime()).toBeGreaterThanOrEqual(60_000);
+    expect(statusAt(fast, new Date(t0.getTime() + 40_000))).not.toBe("PREPARING");
+  });
   it("only allows cancel before preparing", () => {
     expect(canCancel("PLACED")).toBe(true);
     expect(canCancel("ACCEPTED")).toBe(true);

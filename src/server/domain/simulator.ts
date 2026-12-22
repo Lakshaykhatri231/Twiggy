@@ -34,11 +34,20 @@ export function timeScale(): number {
 }
 
 /**
+ * Real seconds a user always gets to cancel (PLACED/ACCEPTED), however fast the demo clock runs.
+ * Delivery apps typically allow about a minute; SIM_CANCEL_WINDOW_SEC overrides it.
+ */
+export function cancelWindowSec(): number {
+  const v = Number(process.env.SIM_CANCEL_WINDOW_SEC ?? "60");
+  return Number.isFinite(v) && v >= 0 ? v : 60;
+}
+
+/**
  * Simulated-minute offsets: accept at 1, start preparing at 2, leave the kitchen when
  * prep is done (at least 3), deliver after travel. Real offset = simMinutes × 60s × scale,
  * floored so every state is visible for a few seconds even at aggressive scales.
  */
-export function buildSchedule(placedAt: Date, prepMinutes: number, travelMin: number, scale = timeScale()): Schedule {
+export function buildSchedule(placedAt: Date, prepMinutes: number, travelMin: number, scale = timeScale(), cancelWindow = cancelWindowSec()): Schedule {
   const sim = {
     ACCEPTED: 1,
     PREPARING: 2,
@@ -47,15 +56,15 @@ export function buildSchedule(placedAt: Date, prepMinutes: number, travelMin: nu
   };
   const minGapSec = 8;
   let prevSec = 0;
-  const at = (simMin: number) => {
-    const sec = Math.max(simMin * 60 * scale, prevSec + minGapSec);
+  const at = (simMin: number, floorSec = 0) => {
+    const sec = Math.max(simMin * 60 * scale, prevSec + minGapSec, floorSec);
     prevSec = sec;
     return new Date(placedAt.getTime() + sec * 1000).toISOString();
   };
   return {
     PLACED: placedAt.toISOString(),
     ACCEPTED: at(sim.ACCEPTED),
-    PREPARING: at(sim.PREPARING),
+    PREPARING: at(sim.PREPARING, cancelWindow),
     OUT_FOR_DELIVERY: at(sim.OUT_FOR_DELIVERY),
     DELIVERED: at(sim.DELIVERED),
     scale,
