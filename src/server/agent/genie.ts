@@ -20,7 +20,7 @@ import { TwiggyError } from "../domain/errors";
 import { classifyReply, extractTurnConstraints, needsClarification, type Reply } from "./constraints";
 import { placeOrderGate } from "./gates";
 import { buildInstructions } from "./prompt";
-import { googleOptions, llm, modelId } from "./model";
+import { llm, modelId, providerOptions } from "./model";
 import { mergeTurn, parseState, type GenieState } from "./state";
 
 export const GUARDRAIL_CODES = new Set([
@@ -40,8 +40,8 @@ export { modelId } from "./model";
 /** USD per 1M tokens. Defaults are an assumption for a Gemini Flash-class model; override via env. */
 export function priceTable() {
   return {
-    input: Number(process.env.LLM_PRICE_INPUT_PER_M ?? 0.3),
-    output: Number(process.env.LLM_PRICE_OUTPUT_PER_M ?? 2.5),
+    input: Number(process.env.LLM_PRICE_INPUT_PER_M ?? (process.env.LLM_PROVIDER === "azure" ? 0.4 : 0.3)),
+    output: Number(process.env.LLM_PRICE_OUTPUT_PER_M ?? (process.env.LLM_PROVIDER === "azure" ? 1.6 : 2.5)),
   };
 }
 
@@ -252,7 +252,7 @@ export async function runGenieTurn(input: TurnInput) {
     toolCallConcurrency: 1,
     stopWhen: isStepCount(10),
     temperature: 0.2,
-    providerOptions: googleOptions(),
+    providerOptions: providerOptions(),
   });
 
   /** Persist messages + state + trace. Call once the UI stream (or headless run) is complete. */

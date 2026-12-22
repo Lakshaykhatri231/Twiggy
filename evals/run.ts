@@ -18,6 +18,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { priceTable } from "../src/server/agent/genie";
 import { allScenarios, type Expect, type Scenario } from "./scenarios";
 
 // ───────────── args ─────────────
@@ -471,7 +472,7 @@ async function main() {
     turns: turns.length,
     latency_ms: { p50: pct(lat, 50), p95: pct(lat, 95), mean: lat.length ? Math.round(lat.reduce((a, b) => a + b, 0) / lat.length) : 0 },
     tokens: { input: inTok, output: outTok },
-    cost_usd: { total: Number(cost.toFixed(4)), per_scenario: n ? Number((cost / n).toFixed(5)) : 0, price_per_million: { input: Number(process.env.LLM_PRICE_INPUT_PER_M ?? 0.3), output: Number(process.env.LLM_PRICE_OUTPUT_PER_M ?? 2.5) } },
+    cost_usd: { total: Number(cost.toFixed(4)), per_scenario: n ? Number((cost / n).toFixed(5)) : 0, price_per_million: priceTable() },
     by_group: byGroup,
     by_expectation: byExpectation,
     wall_clock_s: Math.round((Date.now() - started) / 1000),

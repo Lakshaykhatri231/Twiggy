@@ -18,6 +18,7 @@
     "eval:mcp": "tsx evals/mcp-harness.ts"
   },
   "dependencies": {
+    "@ai-sdk/azure": "4.0.147",
     "@ai-sdk/google": "4.0.147",
     "@ai-sdk/mcp": "2.0.120",
     "@ai-sdk/react": "4.0.212",
