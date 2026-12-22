@@ -159,7 +159,7 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
       title: "Get a restaurant's menu",
       description: `Full menu for a restaurant id (e.g. R001). Every dish has price, veg_type, jain_friendly, spice_level (0-5), allergens, eta_minutes and safe_for_you (false = blocked by the user's diet/allergens, with blocked_reasons). Only safe_for_you dishes can be added to the cart. ${SAFETY}`,
       inputSchema: z.object({
-        restaurant_id: z.string().min(2).max(10).describe("Restaurant id, e.g. R001"),
+        restaurant_id: z.string().min(2).max(80).describe("Restaurant id, e.g. R001 (an exact restaurant name also works)"),
         query: z.string().max(80).optional().describe("Filter dishes by name"),
         veg_only: z.boolean().optional(),
         max_price: z.number().int().min(1).max(10000).optional(),
@@ -312,7 +312,7 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
     "cancel_order",
     {
       title: "Cancel order",
-      description: "Cancel an order. Only possible before the restaurant starts preparing it (status PLACED or ACCEPTED). Confirm with the user before cancelling.",
+      description: "Cancel an order. Only possible before the restaurant starts preparing it (status PLACED or ACCEPTED), so act promptly: when the user explicitly asks to cancel and it is clear which order they mean (e.g. \"cancel that order\" right after placing one), cancel it now without asking again. Ask only if it is unclear which order they mean.",
       inputSchema: z.object({
         order_id: z.string().min(3).max(20),
         reason: z.string().max(200).optional(),

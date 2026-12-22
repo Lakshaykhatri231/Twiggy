@@ -149,7 +149,6 @@ function wrapTools(raw: ToolSet, getState: () => GenieState, setState: (s: Genie
           stats.blockedAttempts++;
           stats.blocked.push({ tool: name, code });
         }
-        if (code === "BUDGET_EXCEEDED") setState({ ...getState(), budgetBlockedTurn: getState().turn });
 
         const sc = result.structuredContent;
         if (!result.isError && sc) {

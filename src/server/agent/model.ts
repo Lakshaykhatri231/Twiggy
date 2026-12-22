@@ -27,7 +27,21 @@ export function thinkingLevel() {
 
 const TIMEOUT_MS = Number(process.env.LLM_REQUEST_TIMEOUT_MS ?? 25_000);
 
+const MAX_429_WAIT_MS = 60_000;
+
+/** How long a 429 asks us to wait, if it is a short per-minute limit (Azure sends retry-after-ms / retry-after). */
+function retryAfterMs(res: Response): number | null {
+  const ms = Number(res.headers.get("retry-after-ms"));
+  if (ms > 0) return ms;
+  const s = Number(res.headers.get("retry-after"));
+  if (s > 0) return s * 1000;
+  const reset = Number(res.headers.get("x-ratelimit-reset-tokens") ?? res.headers.get("x-ratelimit-reset-requests"));
+  if (reset > 0) return reset * 1000;
+  return null;
+}
+
 const fetchWithRetry: typeof fetch = async (input, init) => {
+  let rateLimitRetries = 0;
   for (let attempt = 0; ; attempt++) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(new Error("LLM request timed out")), TIMEOUT_MS);
@@ -36,7 +50,18 @@ const fetchWithRetry: typeof fetch = async (input, init) => {
     try {
       const res = await fetch(input, { ...init, signal: ctrl.signal });
       clearTimeout(timer); // headers arrived; the streaming body continues under the caller's signal
-      // retry transient server errors once; never retry 429 (quota): it only burns more quota
+      // per-minute rate limits (Azure) say how long to wait: honour that a few times.
+      // A 429 with no short retry hint (e.g. Gemini's daily free-tier quota) is returned at once.
+      if (res.status === 429 && rateLimitRetries < 4) {
+        const wait = retryAfterMs(res);
+        if (wait !== null && wait <= MAX_429_WAIT_MS) {
+          rateLimitRetries++;
+          await res.body?.cancel().catch(() => {});
+          await sleep(wait + Math.random() * 500, init?.signal);
+          attempt--; // a rate-limit wait doesn't use up the timeout/5xx retry
+          continue;
+        }
+      }
       if (res.status >= 500 && attempt === 0) {
         await new Promise((r) => setTimeout(r, 800));
         continue;
@@ -50,6 +75,14 @@ const fetchWithRetry: typeof fetch = async (input, init) => {
     }
   }
 };
+
+function sleep(ms: number, signal?: AbortSignal | null) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => { clearTimeout(t); reject(signal.reason); }, { once: true });
+  });
+}
 
 let google: ReturnType<typeof createGoogleGenerativeAI> | null = null;
 let azure: ReturnType<typeof createAzure> | null = null;

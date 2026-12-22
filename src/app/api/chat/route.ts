@@ -20,7 +20,7 @@ function publicError(e: unknown) {
   if (isTwiggyError(e)) return e.message;
   const msg = String((e as { message?: string })?.message ?? "");
   if (/api key|API_KEY|permission|unauthori[sz]ed/i.test(msg)) return "Genie’s language model isn’t configured on this server (missing or invalid API key).";
-  if (/quota|rate|429|resource.?exhausted/i.test(msg)) return "Genie is busy right now (model rate limit). Wait a few seconds and send your message again.";
+  if (/quota|rate.?limit|429|resource.?exhausted/i.test(msg)) return "Genie is busy right now (model rate limit). Wait a few seconds and send your message again.";
   return "Genie couldn’t reach the model. Send your message again.";
 }
 

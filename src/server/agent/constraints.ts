@@ -64,6 +64,9 @@ function extractBudget(t: string): { maxTotal?: number; liftBudget?: boolean } {
   const pats = [
     new RegExp(String.raw`\b(?:under|below|within|less than|max(?:imum)?|upto|up to|not more than|budget(?: of| is)?|at most|tak)\s*${NUM}(?!\s*(?:min|mins|minutes|km|people|log|persons?))`),
     new RegExp(String.raw`${NUM}\s*(?:ke andar|se kam|tak|ke niche|ke neeche|or less|max|budget)\b`),
+    // raising it to a named amount: "raise my budget to 300", "₹230 is fine", "250 chalega"
+    new RegExp(String.raw`\b(?:raise|increase|extend|make|set|change)\s+(?:my\s+|the\s+)?budget\s+(?:to\s*)?${NUM}`),
+    new RegExp(String.raw`${NUM}\s*(?:is\s+|toh\s+)?(?:fine|ok|okay|alright|chalega|chalegi|theek hai|thik hai)\b`),
   ];
   for (const re of pats) {
     const m = t.match(re);
@@ -92,8 +95,13 @@ function extractSpice(t: string): { minSpice?: number; maxSpice?: number } {
 }
 
 function extractPartySize(t: string): number | undefined {
-  const words: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, do: 2, teen: 3, char: 4, chaar: 4, paanch: 5 };
-  const m = t.match(/\bfor\s+(\d{1,2}|two|three|four|five|six)\b(?!\s*(?:min|minutes|rupees|rs))/) ?? t.match(/\b(\d{1,2}|do|teen|char|chaar|paanch)\s+(?:log|logon|people|persons)\b/);
+  const words: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, do: 2, teen: 3, char: 4, chaar: 4, paanch: 5, das: 10 };
+  const W = "\\d{1,2}|two|three|four|five|six|seven|eight|nine|ten|twelve";
+  const m =
+    t.match(new RegExp(`\\bfor\\s+(${W})\\b(?!\\s*(?:min|minutes|rupees|rs))`)) ??
+    t.match(/\b(\d{1,2}|do|teen|char|chaar|paanch|das)\s+(?:log|logon|people|persons)\b/) ??
+    // "order 10 paneer biryanis", "get two dosas": a count right after an ordering verb, before a dish word
+    t.match(new RegExp(`\\b(?:order|get|send|want|need|book|mangao|mangwao|bhejo)\\s+(${W})\\s+(?!(?:min|mins|minutes|rupees|rs|km)\\b)[a-z]`));
   if (!m) return undefined;
   const n = words[m[1]] ?? Number(m[1]);
   return n >= 2 && n <= 20 ? n : undefined;

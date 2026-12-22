@@ -47,6 +47,20 @@ describe("search + menu", () => {
     const d1 = menu.dishes.find((d) => d.dish_id === "D0001")!;
     expect(d1.safe_for_you).toBe(false); // Mysore Masala Dosa is not Jain-friendly
   });
+
+  it("search puts a named closed restaurant first and says it is closed", async () => {
+    const ctx = await makeUser({ diet: "veg", allergens: [], city: "Bengaluru" });
+    const res = await searchRestaurants(ctx, { query: "Spice Junction 13" });
+    expect(res.results[0]).toMatchObject({ id: "R013", accepting_orders: false });
+    expect(res.notes.join(" ")).toMatch(/Spice Junction 13 \(R013\) is closed/);
+  });
+
+  it("get_menu resolves an exact restaurant name or a short id, and NOT_FOUNDs anything else", async () => {
+    const ctx = await makeUser({ diet: "veg", allergens: [], city: "Bengaluru" });
+    expect((await getMenu(ctx, { restaurant_id: "Spice Junction 13" })).restaurant.id).toBe("R013");
+    expect((await getMenu(ctx, { restaurant_id: "r13" })).restaurant.id).toBe("R013");
+    await expect(getMenu(ctx, { restaurant_id: "Spice Junction" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
 });
 
 describe("cart guardrails", () => {

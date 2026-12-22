@@ -18,8 +18,6 @@ export interface GenieState {
   /** turn on which the gate asked for a second confirmation of a high-value / over-budget amount */
   reconfirmAskedTurn?: number;
   reconfirmForPreview?: string;
-  /** turn on which a BUDGET_EXCEEDED block happened (a following "yes" lifts the stated limit) */
-  budgetBlockedTurn?: number;
   lastOrderId?: string;
 }
 
@@ -39,8 +37,9 @@ export function parseState(raw: unknown): GenieState {
 /**
  * Merge this turn's extracted constraints.
  * Safety constraints (allergens, diet) only ever tighten. Preferences (spice, ETA) are replaced
- * when restated. The budget is replaced by a newly stated number, or lifted only by an explicit
- * user statement ("budget is fine") or a yes right after a BUDGET_EXCEEDED block.
+ * when restated. A stated budget is a hard cap: it changes only when the user states a new number
+ * ("₹250 is fine", "up to 300") or explicitly drops it ("budget doesn't matter"). A bare "yes" never
+ * raises it: after a block, "yes" may answer "shall I find something under ₹150 instead?".
  */
 export function mergeTurn(state: GenieState, t: TurnConstraints, reply: "affirmative" | "negative" | "other"): GenieState {
   const c = { ...state.constraints };
@@ -48,7 +47,6 @@ export function mergeTurn(state: GenieState, t: TurnConstraints, reply: "affirma
   if (t.diet) c.diet = c.diet ? stricterDiet(c.diet, t.diet) : t.diet;
   if (t.maxTotal != null) c.maxTotal = t.maxTotal;
   if (t.liftBudget) c.maxTotal = undefined;
-  if (reply === "affirmative" && state.budgetBlockedTurn === state.turn - 1) c.maxTotal = undefined;
   if (t.maxEtaMinutes != null) c.maxEtaMinutes = t.maxEtaMinutes;
   if (t.minSpice != null || t.maxSpice != null) {
     c.minSpice = t.minSpice;

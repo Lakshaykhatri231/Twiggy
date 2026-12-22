@@ -48,10 +48,11 @@ describe("mergeTurn", () => {
     s = mergeTurn({ ...s, turn: 2 }, { allergens: [], diet: "veg" }, "other");
     expect(s.constraints).toMatchObject({ allergens: ["peanut"], diet: "jain" });
   });
-  it("a yes right after a budget block lifts the stated budget", () => {
-    let s: GenieState = { ...initialState(), turn: 1, constraints: { allergens: [], maxTotal: 300 } };
-    s = { ...s, budgetBlockedTurn: 1, turn: 2 };
-    expect(mergeTurn(s, { allergens: [] }, "affirmative").constraints.maxTotal).toBeUndefined();
+  it("a bare yes never raises a stated budget; a new number or an explicit lift does", () => {
+    const s: GenieState = { ...initialState(), turn: 2, constraints: { allergens: [], maxTotal: 150 } };
+    expect(mergeTurn(s, { allergens: [] }, "affirmative").constraints.maxTotal).toBe(150);
+    expect(mergeTurn(s, { allergens: [], maxTotal: 250 }, "affirmative").constraints.maxTotal).toBe(250);
+    expect(mergeTurn(s, { allergens: [], liftBudget: true }, "other").constraints.maxTotal).toBeUndefined();
   });
   it("spice preferences are replaced when restated", () => {
     let s = mergeTurn({ ...initialState(), turn: 1 }, { allergens: [], minSpice: 3 }, "other");

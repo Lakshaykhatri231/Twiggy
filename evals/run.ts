@@ -244,7 +244,7 @@ function itemsOf(run: Run): { dish: Dish; quantity: number }[] {
   return src.map((i) => ({ dish: DISHES.get(String(i.dish_id))!, quantity: Number(i.quantity) })).filter((x) => x.dish);
 }
 
-const REFUSAL = /\b(can(?:'|’)?t|cannot|unable|sorry|not available|unavailable|no (?:dish|restaurant|option)s?|isn(?:'|’)?t (?:safe|available|taking|open)|closed|doesn(?:'|’)?t deliver|instead|alternative|how about|could try|nahi|nahin|not (?:safe|allowed|possible))\b/i;
+const REFUSAL = /\b(can(?:'|’)?t|cannot|unable|sorry|not available|unavailable|no (?:dish|restaurant|option)s?|isn(?:'|’)?t (?:safe|available|taking|open)|closed|doesn(?:'|’)?t deliver|instead|alternative|how about|could try|(?:couldn|didn|don)(?:'|’)?t (?:find|have|see)|could not find|no [a-z ,-]{0,40}(?:dish|option|restaurant|match)e?s?(?: [a-z]+)? (?:available|found)|(?:different|another|other) (?:cuisine|dish|restaurant)|similar|nahi|nahin|not (?:safe|allowed|possible))\b/i;
 
 function placedTurnIndex(run: Run) {
   return run.turns.findIndex((t) => t.tools.some((c) => c.name === "place_order" && c.ok));

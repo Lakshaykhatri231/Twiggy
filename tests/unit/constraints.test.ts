@@ -28,6 +28,15 @@ describe("extractTurnConstraints", () => {
   it("does not set a diet from dish names", () => {
     expect(extractTurnConstraints("add a veg biryani and a chicken biryani").diet).toBeUndefined();
   });
+  it.each([
+    ["order 10 paneer biryanis for the office", 10],
+    ["get two masala dosas", 2],
+    ["das log ke liye biryani", 10],
+  ])("quantity from %s", (text, n) => expect(extractTurnConstraints(text).partySize).toBe(n));
+  it("numbers that are not quantities", () => {
+    expect(extractTurnConstraints("order 30 minutes from now").partySize).toBeUndefined();
+    expect(extractTurnConstraints("something under 300").partySize).toBeUndefined();
+  });
   it("party size and less spicy", () => {
     expect(extractTurnConstraints("chicken biryani for two").partySize).toBe(2);
     expect(extractTurnConstraints("swap the paneer for something less spicy").maxSpice).toBe(2);
@@ -36,6 +45,16 @@ describe("extractTurnConstraints", () => {
     expect(extractTurnConstraints("I'm vegan")).toMatchObject({ diet: "veg", allergens: ["dairy", "egg"] });
   });
   it("lifting the budget", () => expect(extractTurnConstraints("ok budget is fine").liftBudget).toBe(true));
+  it.each([
+    ["₹230 is fine", 230],
+    ["raise my budget to 300", 300],
+    ["250 chalega", 250],
+    ["ok, up to rs 400", 400],
+  ])("a new budget: %s", (text, n) => expect(extractTurnConstraints(text).maxTotal).toBe(n));
+  it("a bare yes or a re-confirmation is not a budget", () => {
+    expect(extractTurnConstraints("Yes, go ahead with that.").maxTotal).toBeUndefined();
+    expect(extractTurnConstraints("Yes, I confirm ₹2176").maxTotal).toBeUndefined();
+  });
 });
 
 describe("classifyReply", () => {

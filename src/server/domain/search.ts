@@ -270,6 +270,15 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
     return b.relevance - a.relevance || b.rating - a.rating || (a.eta_minutes ?? 999) - (b.eta_minutes ?? 999);
   });
 
+  // The restaurant the user named comes first even when it is closed, with a plain note,
+  // so the agent says "it's closed" instead of quietly offering a look-alike.
+  const exact = results.filter((r) => r.name_match >= 0.99);
+  if (q && exact.length) {
+    results.splice(0, results.length, ...exact, ...results.filter((r) => r.name_match < 0.99));
+    for (const r of exact.filter((x) => !x.accepting_orders)) {
+      notes.push(`${r.name} (${r.id}) is closed and not accepting orders right now. Tell the user that plainly first, then offer open alternatives.`);
+    }
+  }
   if (q && !results.some((r) => r.name_match >= 0.99)) {
     if (looksLikeName && results.some((r) => r.name_match > 0)) {
       notes.push(`No restaurant is named exactly "${q}". Closest name matches are listed; ask the user which one they meant before ordering.`);
@@ -314,12 +323,23 @@ export interface MenuInput {
   query?: string;
 }
 
+const normName = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/** A restaurant by id ("R013", "r13") or by exact name ("Spice Junction 13"). */
+function resolveRestaurant(snap: Awaited<ReturnType<typeof catalog>>, ref: string) {
+  const raw = ref.trim();
+  const m = /^r0*(\d{1,3})$/i.exec(raw);
+  if (m) return snap.restaurantById.get(`R${m[1].padStart(3, "0")}`);
+  const key = normName(raw);
+  const hits = [...snap.restaurantById.values()].filter((x) => normName(x.name) === key);
+  return hits.length === 1 ? hits[0] : undefined;
+}
+
 export async function getMenu(ctx: Ctx, input: MenuInput) {
   const now = ctx.now ?? new Date();
   const profile = await getProfile(ctx.userId);
   const snap = await catalog();
-  const id = input.restaurant_id.trim().toUpperCase();
-  const r = snap.restaurantById.get(id);
+  const r = resolveRestaurant(snap, input.restaurant_id);
   if (!r) {
     throw new TwiggyError("NOT_FOUND", `No restaurant with id "${input.restaurant_id}".`, {
       suggestions: ["Use search_restaurants to find restaurant ids (format R001–R120)."],
