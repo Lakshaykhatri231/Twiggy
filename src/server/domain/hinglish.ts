@@ -97,6 +97,22 @@ export function toLatin(text: string): string {
   );
 }
 
+// Words that are clearly Hindi in Latin letters. Ones that are also English ("do", "main", "to", "me") are left out.
+const HINGLISH = new Set(
+  (
+    "hai hain hoon ho kar karo kardo karna doon dena chahiye chahie chaiye mujhe mera meri mere hum humein aap aapka tum kuch koi kya kyu kyun kaise kaun kaunsa kitna kitne aur bhi nahi nahin nai mat haan haanji ji " +
+    "ke ka ki ko se mein pe wala wali wale bhai yaar arre acha achha accha theek thik bilkul abhi jaldi phir lekin agar bas sirf bahut zyada kam andar tak bina liye hatao hata dikkat mangwa mangao bhejo bhej lao khana bhook milega chalega raha rahi rahe gaya gayi " +
+    "teekha teekhi tikha meetha chatpata"
+  ).split(" "),
+);
+
+/** True when Latin-letter text is mostly Hindi: "Hatao, koi dikkat nahi hai". Dish names don't count either way. */
+export function isHinglish(text: string): boolean {
+  const words = text.toLowerCase().match(/[a-z]+/g) ?? [];
+  const hits = words.filter((w) => HINGLISH.has(w)).length;
+  return hits > 0 && hits / words.length >= 0.25;
+}
+
 const UNITS: Record<string, number> = {
   ek: 1, do: 2, teen: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, cheh: 6, chhah: 6, saat: 7, aath: 8, nau: 9, das: 10, dedh: 1.5, dhai: 2.5, dhaai: 2.5,
   one: 1, a: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,

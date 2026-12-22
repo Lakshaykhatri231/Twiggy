@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { classifyReply, extractTurnConstraints, needsClarification } from "@/server/agent/constraints";
-import { hasDevanagari, spokenNumbers, toLatin } from "@/server/domain/hinglish";
+import { hasDevanagari, isHinglish, spokenNumbers, toLatin } from "@/server/domain/hinglish";
 import { closestMenuWords } from "@/server/domain/menu-words";
 
 const dishes = JSON.parse(readFileSync("data/dishes.json", "utf8")) as { name: string }[];
@@ -17,6 +17,11 @@ describe("toLatin", () => {
     expect(toLatin("₹२५०")).toBe("₹250");
   });
   it("leaves Latin text alone", () => expect(toLatin("Kadai Paneer, ₹272")).toBe("Kadai Paneer, ₹272"));
+});
+
+it("isHinglish tells Hinglish from English", () => {
+  for (const s of ["Hatao hatao, koi dikkat nahi hai.", "haan kar do", "mujhe Chilli Paneer chahiye", "kuch teekha 300 ke andar"]) expect(isHinglish(s), s).toBe(true);
+  for (const s of ["Yes, place it", "I want one dabeli and two medu vada", "do you have Kadai Paneer?", "make it two", "remove the main dish", "Chole Bhature"]) expect(isHinglish(s), s).toBe(false);
 });
 
 describe("safety rules understand Hindi script and speech", () => {

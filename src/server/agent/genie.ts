@@ -14,6 +14,7 @@ import { db } from "../db/client";
 import { agentTraces, conversations, orders } from "../db/schema";
 import { viewCart } from "../domain/cart";
 import { catalog } from "../domain/catalog";
+import { hasDevanagari, isHinglish } from "../domain/hinglish";
 import { menuWords } from "../domain/search";
 import { getUsual } from "../domain/memory";
 import { getProfile } from "../domain/profile";
@@ -236,7 +237,9 @@ export async function runGenieTurn(input: TurnInput) {
   emit({ type: "data-constraints", id: "constraints", data: { ...state.constraints, profileAllergens: profile.allergens, diet: profile.diet }, transient: false });
 
   const cuisines = clarifyReason ? [...new Set(snap.restaurants.filter((r) => r.city === profile.city && r.isOpen).map((r) => r.cuisine))] : [];
-  const instructions = buildInstructions(profile, state, cart, { clarifyReason, usual, language: input.language, now: input.now, cuisines });
+  // Decided in code: with English tool results around it, the model tends to answer Hinglish in English
+  const language = input.language === "en" && (isHinglish(userText) || hasDevanagari(userText)) ? "hinglish" : input.language;
+  const instructions = buildInstructions(profile, state, cart, { clarifyReason, usual, language, now: input.now, cuisines });
   const messages = [...history, input.message].slice(-40);
 
   // ── tools: Twiggy MCP, wrapped with the code gates ──
@@ -261,7 +264,7 @@ export async function runGenieTurn(input: TurnInput) {
     toolCallConcurrency: 1,
     stopWhen: isStepCount(10),
     temperature: 0.2,
-    ...(input.language && input.language !== "hi" ? { experimental_transform: latinOnly() } : {}),
+    ...(language && language !== "hi" ? { experimental_transform: latinOnly() } : {}),
     providerOptions: providerOptions(),
   });
 

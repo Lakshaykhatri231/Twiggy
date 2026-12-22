@@ -193,7 +193,7 @@ const PCM_RATE = 24000;
 function speakWithBrowser(text: string, lang: Language, onDone: () => void) {
   const synth = window.speechSynthesis;
   if (!synth) return onDone();
-  const tag = lang === "hi" ? "hi-IN" : "en-IN";
+  const tag = lang === "hi" || /[\u0900-\u097F]/.test(text) ? "hi-IN" : "en-IN";
   const voices = synth.getVoices().filter((v) => v.lang.replace("_", "-") === tag);
   const voice = voices.find((v) => /natural|neural|premium|enhanced|google/i.test(v.name)) ?? voices[0] ?? null;
   const parts = text.match(/[^.!?।]+[.!?।]*/g) ?? [text];

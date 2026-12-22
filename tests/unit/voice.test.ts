@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TextStreamPart, ToolSet } from "ai";
 import { latinOnly } from "@/server/agent/latin-stream";
-import { faithful, plainSpeech, shorten } from "@/server/agent/voice";
+import { faithful, plainSpeech, shorten, ssml } from "@/server/agent/voice";
 
 const DISHES = ["Kadai Paneer", "Chilli Paneer", "Dabeli"];
 const reply = "I found 1× Kadai Paneer from Tadka Cafe 73. Total ₹272, ETA about 28 minutes. Shall I place it?";
@@ -31,11 +31,23 @@ describe("lists", () => {
     expect(faithful("Ooh, Kadai Paneer for 272 rupees, or umm, Chilli Paneer for 240 rupees. Which one?", list, DISHES)).toBe(true);
     expect(faithful("Kadai Paneer for 240 rupees, or Chilli Paneer for 272 rupees. Which one?", list, DISHES)).toBe(false);
   });
+  it("plain speech reads only the first two items", () => {
+    expect(plainSpeech(list)).toBe("Options: Kadai Paneer, 272 rupees. Chilli Paneer, 240 rupees. Which one?");
+  });
+  it("several dishes can share one price", () => {
+    expect(faithful("Kadai Paneer, Chilli Paneer, or Dabeli for just 90 rupees! Which one?", list, DISHES)).toBe(true);
+  });
   it("shorten keeps the question", () => {
     const s = shorten(`Here are some options. ${"Another dish for you. ".repeat(40)}Which one?`);
     expect(s.length).toBeLessThan(350);
     expect(s.endsWith("Which one?")).toBe(true);
   });
+});
+
+it("ssml escapes text and only sends emotions to voices that support them", () => {
+  const s = { text: "Ooh <chuckle> Salt & Pepper", style: "warm", mood: "excited" as const };
+  expect(ssml(s, "en-IN-Meera:DragonHDLatestNeural")).toContain(">Ooh Salt &#38; Pepper</voice>");
+  expect(ssml(s, "hi-IN-Priya:MAI-Voice-2.1")).toContain('style="excited"');
 });
 
 it("plainSpeech removes formatting", () => {
