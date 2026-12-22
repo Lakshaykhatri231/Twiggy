@@ -174,10 +174,24 @@ export async function previewOrder(ctx: Ctx, opts: { extra?: Partial<Constraints
 
 // ───────────── place_order ─────────────
 
+export interface OrderBill {
+  items: { name: string; quantity: number }[];
+  restaurant: string;
+  total: number;
+  deliver_to: string;
+}
+
+/** Every check passed, but the person still has to approve this bill. Nothing was written. */
+export class ApprovalNeeded extends Error {
+  constructor(readonly bill: OrderBill) {
+    super("The user has to approve this order first.");
+  }
+}
+
 export async function placeOrder(
   ctx: Ctx,
   input: { confirmation_id: string; confirm_high_value?: boolean },
-  opts: { extra?: Partial<Constraints>; via?: string } = {},
+  opts: { extra?: Partial<Constraints>; via?: string; needsApproval?: boolean } = {},
 ) {
   const now = ctx.now ?? new Date();
   const confirmationId = (input.confirmation_id ?? "").trim();
@@ -232,6 +246,15 @@ export async function placeOrder(
         `This order is ₹${preview.total}, above ₹${HIGH_VALUE_THRESHOLD}. Ask the user to confirm the amount ₹${preview.total} again, then call place_order with confirm_high_value=true.`,
         { details: { total: preview.total, threshold: HIGH_VALUE_THRESHOLD } },
       );
+    }
+
+    if (opts.needsApproval) {
+      throw new ApprovalNeeded({
+        items: preview.items.map((i) => ({ name: i.name, quantity: i.quantity })),
+        restaurant: restaurant!.name,
+        total: preview.total,
+        deliver_to: formatAddress(preview.address),
+      });
     }
 
     const distanceKm = preview.distanceKm;

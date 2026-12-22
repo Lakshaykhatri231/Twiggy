@@ -49,7 +49,7 @@ Hidden tests connect to the live `/mcp` and run 15 ordering tasks, including all
 ## Where things are
 
 - `src/server/domain/` every business rule. MCP tools, REST routes and Genie all go through it, so no path skips a guardrail.
-- `src/server/mcp/` MCP tools. `src/server/auth/` sessions, tokens, OAuth 2.1.
+- `src/server/mcp/` MCP tools. `approval.ts` shows the person an approval form (MCP elicitation) on `place_order`, when the calling app supports forms. Tokens from `/api/eval/token` never get the form, because nobody is there to click; say so openly in the README. Apps without forms keep the confirmation id flow. `src/server/auth/` sessions, tokens, OAuth 2.1.
 - `src/server/agent/` Genie, a real MCP client of our own `/mcp`:
   - `constraints.ts` reads allergens, diet, budget, spice and a plain yes from the user's words, without an LLM.
   - `allergy.ts` second reader for allergies said in unusual ways; it can only add a restriction, and an error means avoid.
