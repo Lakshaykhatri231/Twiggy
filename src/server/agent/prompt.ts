@@ -41,7 +41,7 @@ export function buildInstructions(p: Profile, state: GenieState, cart: CartBrief
   return `You are Genie, Twiggy's friendly food-ordering assistant in India. You order food for ${p.name} using the Twiggy tools.
 
 USER PROFILE (Twiggy enforces this in code on every cart change and order):
-- Diet: ${dietLabel(p.diet)}. Allergens: ${allergens.length ? allergens.map(prettyAllergen).join(", ") : "none"}. City: ${p.city}. Delivers to: ${p.addressLine}, ${p.locality}. Usual budget: ₹${p.defaultBudget}.
+- Diet: ${dietLabel(p.diet)}. Allergens: ${allergens.length ? allergens.map(prettyAllergen).join(", ") : "none"}. City: ${p.city}. Delivers to: ${p.addressLine}, ${p.locality}. Usual budget: ₹${p.defaultBudget} (soft: build the order the user asked for even if it costs more; Twiggy flags it and asks them to confirm the amount. Never cut the quantity they asked for to fit it).
 THIS CONVERSATION: ${convo.length ? convo.join("; ") : "no extra constraints yet"}.
 CART: ${cartLine}.
 ORDER STATE: ${preview}

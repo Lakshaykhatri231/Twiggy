@@ -119,7 +119,11 @@ function wrapTools(raw: ToolSet, getState: () => GenieState, setState: (s: Genie
         }
         if (["add_to_cart", "preview_order"].includes(name)) {
           if (c.diet && c.diet !== "nonveg") args.stricter_diet = c.diet;
-          if (c.maxTotal != null) args.budget_limit = Math.min(Number(args.budget_limit ?? Infinity), c.maxTotal);
+          // The hard cap is only what the user stated in this chat (tracked in code from their own words).
+          // The model can't invent one, e.g. from the profile's usual budget, which is soft: going over it
+          // is allowed and Twiggy asks the user to confirm that amount.
+          if (c.maxTotal != null) args.budget_limit = c.maxTotal;
+          else delete args.budget_limit;
         }
         if (name === "search_restaurants") {
           if (c.diet === "veg" || c.diet === "jain") args.veg_only = true;
