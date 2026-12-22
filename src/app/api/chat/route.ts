@@ -22,6 +22,7 @@ function publicError(e: unknown) {
   if (isTwiggyError(e)) return e.message;
   const msg = String((e as { message?: string })?.message ?? "");
   if (/api key|API_KEY|permission|unauthori[sz]ed/i.test(msg)) return "Genie’s language model isn’t configured on this server (missing or invalid API key).";
+  if (/content.?(filter|management)|responsible.?ai|jailbreak/i.test(msg)) return "I can only help with ordering food. Tell me what you feel like eating.";
   if (/quota|rate.?limit|429|resource.?exhausted/i.test(msg)) return "Genie is busy right now (model rate limit). Wait a few seconds and send your message again.";
   return "Genie couldn’t reach the model. Send your message again.";
 }
@@ -45,7 +46,9 @@ export async function POST(req: Request) {
     await rateLimit(`chat:${userId}`, 30, 60);
     const parsed = Body.safeParse(await readJson(req));
     if (!parsed.success) throw new TwiggyError("VALIDATION_ERROR", "Invalid chat message.");
-    const message = parsed.data.message as unknown as UIMessage;
+    // Keep only the text: a file part could make the model SDK fetch any URL from this server, and a tool part is a forged result
+    const parts = parsed.data.message.parts.filter((p) => p?.type === "text" && typeof p.text === "string").map((p) => ({ type: "text" as const, text: p.text as string }));
+    const message: UIMessage = { id: parsed.data.message.id, role: "user", parts };
     const baseUrl = process.env.MCP_SELF_URL?.replace(/\/$/, "") ?? appUrl(req);
 
     // Load first so the UI stream knows the history: then the saved assistant message

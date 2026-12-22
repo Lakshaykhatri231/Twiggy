@@ -1,11 +1,11 @@
 {
   "base_url": "http://localhost:3000",
-  "at": "2026-12-22T14:34:50.408Z",
-  "passed": 39,
-  "total": 39,
+  "at": "2026-12-22T17:30:44.737Z",
+  "passed": 47,
+  "total": 47,
   "latency_ms": {
-    "p50": 12,
-    "p95": 137
+    "p50": 14,
+    "p95": 72
   },
   "checks": [
     {
@@ -141,7 +141,7 @@
     {
       "name": "place_order succeeds with a fresh valid id",
       "pass": true,
-      "detail": "TWG-FPSS9BXC"
+      "detail": "TWG-DJ75C3YD"
     },
     {
       "name": "delivery address is the profile address",
@@ -197,6 +197,46 @@
       "name": "budget_limit is enforced",
       "pass": true,
       "detail": "got BUDGET_EXCEEDED"
+    },
+    {
+      "name": "get_profile returns the user's own rules",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "view_cart shows what was added",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "remove_from_cart works",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "clear_cart works",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "get_order_history lists the order",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "get_usual remembers the order",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "get_suggestions returns dishes",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "an unknown allergen is refused, not ignored",
+      "pass": true,
+      "detail": "got VALIDATION_ERROR"
     },
     {
       "name": "preview of an empty cart fails",

@@ -19,6 +19,7 @@ import { menuWords } from "../domain/search";
 import { getUsual } from "../domain/memory";
 import { getProfile } from "../domain/profile";
 import { TwiggyError } from "../domain/errors";
+import { namedAllergens, readAllergies } from "./allergy";
 import { extractTurnConstraints, needsClarification, type Reply } from "./constraints";
 import { dishIdsIn, placeOrderGate, seenDishIds } from "./gates";
 import { readReply, type ReplyReading } from "./reply";
@@ -76,6 +77,15 @@ export function textOf(m: UIMessage): string {
     .map((p) => p.text)
     .join(" ")
     .trim();
+}
+
+/**
+ * Leave out turns that got no answer. A message the model provider's safety filter refused would
+ * otherwise be sent again with every later message, and the whole chat would keep failing.
+ */
+export function answered(history: UIMessage[]): UIMessage[] {
+  const hasContent = (m?: UIMessage) => m?.role === "assistant" && m.parts.some((p) => (p.type === "text" && p.text.trim()) || p.type.startsWith("tool-") || p.type === "dynamic-tool");
+  return history.filter((m, i) => (m.role === "user" ? hasContent(history[i + 1]) : hasContent(m)));
 }
 
 // ───────────── tool wrapping ─────────────
@@ -223,23 +233,27 @@ export async function runGenieTurn(input: TurnInput) {
   if (!userText) throw new TwiggyError("VALIDATION_ERROR", "Empty message.");
   if (userText.length > 2000) throw new TwiggyError("VALIDATION_ERROR", "Message too long.");
 
-  // ── understanding the turn: safety constraints are read in code, never by a model ──
+  // ── understanding the turn ──
   let state = parseState(convo.state);
-  state = { ...state, turn: state.turn + 1 };
-  state = mergeTurn(state, extractTurnConstraints(userText));
-
+  const said = extractTurnConstraints(userText);
   const lastAsked = history.findLast((m) => m.role === "assistant");
   const reading: Promise<ReplyReading> = state.lastPreview
-    ? readReply(userText, lastAsked ? textOf(lastAsked) : "")
+    ? readReply(userText, lastAsked ? textOf(lastAsked) : "", state.lastPreview.total)
     : Promise.resolve({ reply: "other", inputTokens: 0, outputTokens: 0 }); // no bill on screen, nothing to agree to
 
-  const [profile, cart, snap, pastOrders, { reply, ...replyUsage }] = await Promise.all([
+  const [profile, cart, snap, pastOrders] = await Promise.all([
     getProfile(input.userId),
     viewCart({ userId: input.userId }),
     catalog(),
     db.select({ n: sql<number>`count(*)::int` }).from(orders).where(eq(orders.userId, input.userId)),
-    reading,
   ]);
+  const covered = new Set([...profile.allergens, ...state.constraints.allergens, ...said.allergens]);
+  const dishNames = [...new Set([...snap.dishById.values()].map((d) => d.name.split(" (")[0]))];
+  const [{ reply, ...replyUsage }, allergy] = await Promise.all([
+    reading,
+    readAllergies(userText, namedAllergens(userText, dishNames).filter((a) => !covered.has(a))),
+  ]);
+  state = mergeTurn({ ...state, turn: state.turn + 1 }, { ...said, allergens: [...said.allergens, ...allergy.avoid] });
   const hasPastOrders = (pastOrders[0]?.n ?? 0) > 0;
   const clarifyReason = needsClarification(userText, { hasHistory: history.some((m) => m.role === "assistant"), cartEmpty: cart.empty, hasPastOrders, menuWords: menuWords(snap) });
   const usual = hasPastOrders && history.length === 0 ? (await getUsual({ userId: input.userId })).suggestion : null;
@@ -250,7 +264,7 @@ export async function runGenieTurn(input: TurnInput) {
   // Decided in code: with English tool results around it, the model tends to answer Hinglish in English
   const language = input.language === "en" && (isHinglish(userText) || hasDevanagari(userText)) ? "hinglish" : input.language;
   const instructions = buildInstructions(profile, state, cart, { clarifyReason, usual, language, agreed: reply === "affirmative", now: input.now, cuisines });
-  const messages = [...history, input.message].slice(-40);
+  const messages = [...answered(history), input.message].slice(-40);
 
   // ── tools: Twiggy MCP, wrapped with the code gates ──
   let mcp: MCPClient | null = null;
@@ -283,8 +297,8 @@ export async function runGenieTurn(input: TurnInput) {
     try {
       // a failed model call rejects the usage promise; still save the conversation and a trace
       const usage = await Promise.resolve(result.totalUsage).catch(() => ({ inputTokens: 0, outputTokens: 0 }));
-      const inputTokens = (usage.inputTokens ?? 0) + replyUsage.inputTokens;
-      const outputTokens = (usage.outputTokens ?? 0) + replyUsage.outputTokens;
+      const inputTokens = (usage.inputTokens ?? 0) + replyUsage.inputTokens + allergy.inputTokens;
+      const outputTokens = (usage.outputTokens ?? 0) + replyUsage.outputTokens + allergy.outputTokens;
       const title = convo.title ?? userText.slice(0, 60);
       await db
         .update(conversations)

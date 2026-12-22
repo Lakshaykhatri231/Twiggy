@@ -13,9 +13,8 @@ import { addToCart, clearCart, removeFromCart, viewCart } from "../domain/cart";
 import { isTwiggyError } from "../domain/errors";
 import { cancelOrder, orderHistory, placeOrder, previewOrder, trackOrder } from "../domain/orders";
 import { getProfile, presentProfile } from "../domain/profile";
-import { getMenu, searchRestaurants, type Ctx } from "../domain/search";
+import { getMenu, knownAllergens, searchRestaurants, type Ctx } from "../domain/search";
 import { getSuggestions, getUsual } from "../domain/memory";
-import { normalizeAllergens } from "../domain/allergens";
 import type { Constraints } from "../domain/guardrails";
 
 // ───────────── shared output fragments ─────────────
@@ -95,7 +94,7 @@ const rupees = (n: number) => `₹${n}`;
 /** Conversation-level constraints from the client: normalised and tighten-only (applied via guardrails.tighten). */
 function extraConstraints(allergens?: string[], diet?: "veg" | "jain" | "eggetarian"): Partial<Constraints> | undefined {
   if (!allergens?.length && !diet) return undefined;
-  return { allergens: normalizeAllergens(allergens ?? []).allergens, diet };
+  return { allergens: knownAllergens(allergens), diet };
 }
 
 // ───────────── registration ─────────────

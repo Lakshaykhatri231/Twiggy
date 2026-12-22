@@ -30,6 +30,7 @@ export type Diet = (typeof DIETS)[number];
 /** user word (lowercase, no punctuation) -> canonical allergen(s) */
 const ALLERGEN_SYNONYMS: Record<string, Allergen[]> = {
   // peanut
+  "peanut butter": ["peanut"],
   peanut: ["peanut"], peanuts: ["peanut"], groundnut: ["peanut"], groundnuts: ["peanut"],
   moongphali: ["peanut"], mungfali: ["peanut"], moongfali: ["peanut"], singdana: ["peanut"], shengdana: ["peanut"],
   // tree nuts
@@ -40,12 +41,12 @@ const ALLERGEN_SYNONYMS: Record<string, Allergen[]> = {
   // generic nuts: be conservative, block both
   nut: ["peanut", "tree_nut"], nuts: ["peanut", "tree_nut"],
   // dairy
-  dairy: ["dairy"], milk: ["dairy"], doodh: ["dairy"], dudh: ["dairy"], lactose: ["dairy"], paneer: ["dairy"],
+  dairy: ["dairy"], milk: ["dairy"], diary: ["dairy"], dairi: ["dairy"], doodh: ["dairy"], dudh: ["dairy"], lactose: ["dairy"], paneer: ["dairy"],
   cheese: ["dairy"], butter: ["dairy"], ghee: ["dairy"], curd: ["dairy"], dahi: ["dairy"], cream: ["dairy"],
   malai: ["dairy"], yogurt: ["dairy"], yoghurt: ["dairy"], khoya: ["dairy"], mawa: ["dairy"],
   // gluten
   gluten: ["gluten"], wheat: ["gluten"], atta: ["gluten"], maida: ["gluten"], gehun: ["gluten"], gehu: ["gluten"],
-  barley: ["gluten"], rye: ["gluten"], celiac: ["gluten"], coeliac: ["gluten"],
+  barley: ["gluten"], rye: ["gluten"], celiac: ["gluten"], coeliac: ["gluten"], celiacs: ["gluten"],
   // soy
   soy: ["soy"], soya: ["soy"], soybean: ["soy"], soybeans: ["soy"], "soy sauce": ["soy"], tofu: ["soy"],
   // egg
@@ -77,6 +78,36 @@ const NAME_KEYWORDS: Partial<Record<Allergen, RegExp>> = {
   sesame: /\b(sesame|til)\b/i,
   corn: /\b(corn|makai|bhutta)\b/i,
 };
+
+/** Words long and distinctive enough that one wrong, missing or extra letter still clearly means them ("penuts"). */
+const TYPO_WORDS = ["peanut", "peanuts", "groundnut", "moongphali", "cashew", "cashews", "almond", "almonds", "walnut", "walnuts", "gluten", "lactose", "shellfish", "prawns", "shrimp", "sesame"];
+
+function oneEditApart(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  const swapped = a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2);
+  return swapped || a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i);
+}
+
+/** Allergens named anywhere in a phrase: "milk products", "cow milk", "penuts". Unknown words are ignored. */
+export function allergensIn(phrase: string): Allergen[] {
+  const words = phrase.toLowerCase().match(/[a-z_]+/g) ?? [];
+  const found = new Set<Allergen>();
+  for (let i = 0; i < words.length; i++) {
+    const pair = ALLERGEN_SYNONYMS[`${words[i]} ${words[i + 1]}`];
+    if (pair) {
+      pair.forEach((a) => found.add(a));
+      i++;
+      continue;
+    }
+    const w = words[i];
+    const typo = w.length >= 5 ? TYPO_WORDS.find((k) => k[0] === w[0] && oneEditApart(w, k)) : undefined;
+    const hit = ALLERGEN_SET.has(w) ? [w as Allergen] : (ALLERGEN_SYNONYMS[w] ?? (typo ? (ALLERGEN_SYNONYMS[typo] ?? [typo as Allergen]) : []));
+    hit.forEach((a) => found.add(a));
+  }
+  return [...found];
+}
 
 const ALLERGEN_SET = new Set<string>([...TRACKED_ALLERGENS, ...UNTRACKED_ALLERGENS]);
 
@@ -110,7 +141,8 @@ export function normalizeAllergens(input: readonly string[] | undefined | null):
     const direct = ALLERGEN_SET.has(key) ? [key as Allergen] : undefined;
     const mapped =
       direct ?? ALLERGEN_SYNONYMS[key] ?? ALLERGEN_SYNONYMS[key.replace(/_/g, " ")] ?? ALLERGEN_SYNONYMS[key.replace(/ /g, "")];
-    if (mapped) mapped.forEach((a) => out.add(a));
+    const hits = mapped ?? allergensIn(key);
+    if (hits.length) hits.forEach((a) => out.add(a));
     else unknown.push(raw);
   }
   return { allergens: [...out].sort(), unknown };

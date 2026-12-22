@@ -267,6 +267,19 @@ describe("search understands how people name dishes", () => {
       expect(r.results.length, q).toBeGreaterThan(0);
     }
   });
+  it("offers the closest safe dishes, not desserts, when a dish isn't sold", async () => {
+    const u = await makeUser({ diet: "veg", allergens: [], city: "Pune" });
+    const r = await searchRestaurants(u, { dish_query: "paneer biryani", max_price: 400 });
+    expect(r.total).toBe(0);
+    expect(r.alternatives?.length).toBeGreaterThan(0);
+    for (const a of r.alternatives ?? []) {
+      expect(a.name).toMatch(/paneer/i);
+      expect(a.price).toBeLessThanOrEqual(400);
+    }
+    const allergic = await makeUser({ diet: "veg", allergens: ["dairy"], city: "Pune" });
+    const safe = await searchRestaurants(allergic, { dish_query: "paneer biryani" });
+    for (const a of safe.alternatives ?? []) expect(a.name).not.toMatch(/paneer/i);
+  });
   it("says why a named dish is missing when it is unsafe", async () => {
     const u = await makeUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
     const r = await searchRestaurants(u, { query: "dabeli" });

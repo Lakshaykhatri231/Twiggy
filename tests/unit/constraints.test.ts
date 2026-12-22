@@ -68,6 +68,13 @@ describe("isPlainYes", () => {
   );
 });
 
+it("a yes may repeat the bill's amount, but no other amount", () => {
+  expect(isPlainYes("Yes, I confirm ₹1260", 1260)).toBe(true);
+  expect(isPlainYes("haan, 1,260 rupees confirm", 1260)).toBe(true);
+  expect(isPlainYes("Yes, I confirm ₹260", 1260)).toBe(false);
+  expect(isPlainYes("yes, 2", 1260)).toBe(false);
+});
+
 describe("needsClarification", () => {
   const fresh = { hasHistory: false, cartEmpty: true, hasPastOrders: false };
   it("asks for vague requests and dangling references", () => {

@@ -193,6 +193,33 @@ async function main() {
   await call(rich, "add_to_cart", { dish_id: "D0005" });
   await expectError(rich, "budget_limit is enforced", "add_to_cart", { dish_id: "D0005", quantity: 3, budget_limit: 500 }, "BUDGET_EXCEEDED");
 
+  // ── helper tools ──
+  const helper = await connect(await evalToken({ diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 500 }));
+  const prof = await call(helper, "get_profile");
+  check("get_profile returns the user's own rules", prof.ok && prof.data.diet === "veg" && JSON.stringify(prof.data.allergens) === '["peanut"]');
+  const found = await call(helper, "search_restaurants", { query: "Rasmalai" });
+  const dishId = ((found.data.results as { accepting_orders: boolean; top_matches: { id?: string; dish_id?: string }[] }[]).find((r) => r.accepting_orders && r.top_matches.length)?.top_matches[0]) ?? {};
+  const id = String(dishId.dish_id ?? dishId.id);
+  await call(helper, "add_to_cart", { dish_id: id, quantity: 2 });
+  const seen = await call(helper, "view_cart");
+  check("view_cart shows what was added", seen.ok && seen.data.item_count === 2);
+  const removed = await call(helper, "remove_from_cart", { dish_id: id });
+  check("remove_from_cart works", removed.ok && removed.data.item_count === 0, removed.code ?? "");
+  await call(helper, "add_to_cart", { dish_id: id });
+  const cleared = await call(helper, "clear_cart");
+  check("clear_cart works", cleared.ok && cleared.data.empty === true);
+  await call(helper, "add_to_cart", { dish_id: id });
+  const hpv = await call(helper, "preview_order");
+  const hpl = await call(helper, "place_order", { confirmation_id: String(hpv.data.confirmation_id) });
+  const hist = await call(helper, "get_order_history", { limit: 5 });
+  check("get_order_history lists the order", hist.ok && (hist.data.orders as Json[]).some((o) => o.order_id === hpl.data.order_id));
+  const usual = await call(helper, "get_usual");
+  check("get_usual remembers the order", usual.ok && usual.data.has_history === true);
+  const sug = await call(helper, "get_suggestions", { limit: 3 });
+  check("get_suggestions returns dishes", sug.ok && (sug.data.suggestions as Json[]).length > 0);
+  await expectError(helper, "an unknown allergen is refused, not ignored", "add_to_cart", { dish_id: id, exclude_allergens: ["zzz"] }, "VALIDATION_ERROR");
+  await helper.close();
+
   // ── empty cart ──
   const emptyTok = await evalToken({ diet: "nonveg", allergens: [], city: "Delhi", budget: 500 });
   const empty = await connect(emptyTok);

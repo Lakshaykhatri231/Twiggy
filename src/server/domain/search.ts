@@ -1,7 +1,7 @@
 import { catalog, presentRestaurantBase, acceptingOrders, type DishRow, type RestaurantRow } from "./catalog";
 import { allergenWarnings, checkDish, dietLabel, matchesPreferences, tighten, DELIVERY_RADIUS_KM, type Constraints, type DishLike } from "./guardrails";
 import { etaMinutes, haversineKm, roundKm } from "./eta";
-import { normalizeAllergens, type Allergen } from "./allergens";
+import { normalizeAllergens, TRACKED_ALLERGENS, UNTRACKED_ALLERGENS, type Allergen } from "./allergens";
 import { getProfile, profileConstraints, type Profile } from "./profile";
 import { TwiggyError } from "./errors";
 import { normalizeCity } from "./cities";
@@ -158,8 +158,19 @@ export interface SearchInput {
   limit?: number;
 }
 
+/** Normalise allergens from a request. An unknown one is an error: dropping it would look like the food was checked for it. */
+export function knownAllergens(input: string[] | undefined): Allergen[] {
+  const { allergens, unknown } = normalizeAllergens(input);
+  if (unknown.length) {
+    throw new TwiggyError("VALIDATION_ERROR", `Unknown allergen(s): ${unknown.map((u) => u.slice(0, 30)).join(", ")}.`, {
+      suggestions: [`Use these names: ${[...TRACKED_ALLERGENS, ...UNTRACKED_ALLERGENS].join(", ")}. If the user avoids something else, tell them Twiggy can't check for it.`],
+    });
+  }
+  return allergens;
+}
+
 export function requestConstraints(profile: Profile, input: { veg_only?: boolean; exclude_allergens?: string[]; max_price?: number; max_spice?: number; min_spice?: number; max_eta_minutes?: number }): Constraints {
-  const extraAllergens = normalizeAllergens(input.exclude_allergens ?? []).allergens;
+  const extraAllergens = knownAllergens(input.exclude_allergens);
   return tighten(profileConstraints(profile), {
     diet: input.veg_only ? "veg" : undefined,
     allergens: extraAllergens as Allergen[],
@@ -168,6 +179,26 @@ export function requestConstraints(profile: Profile, input: { veg_only?: boolean
     minSpice: input.min_spice,
     maxEtaMinutes: input.max_eta_minutes,
   });
+}
+
+/**
+ * What to offer when nothing matches: safe dishes from open restaurants that share a word with the request
+ * ("paneer biryani" -> Kadai Paneer), otherwise top-rated meals. Desserts only stand in for desserts.
+ */
+function closestDishes(asked: string[][], cuisine: string | undefined, home: Profile, snap: Awaited<ReturnType<typeof catalog>>, c: Constraints, now: Date) {
+  const options = snap.restaurants
+    .map((r) => ({ r, km: haversineKm(home.lat, home.lng, r.lat, r.lng) }))
+    .filter(({ r, km }) => r.city === home.city && km <= DELIVERY_RADIUS_KM && acceptingOrders(r, now).accepting && (r.cuisine !== "Desserts" || cuisine?.startsWith("dessert")))
+    .flatMap(({ r, km }) => (snap.dishesByRestaurant.get(r.id) ?? []).filter((d) => checkDish(toDishLike(d), c).ok && matchesPreferences(toDishLike(d), c) && (c.maxEtaMinutes == null || etaMinutes(d.prepMinutes, km) <= c.maxEtaMinutes)).map((d) => ({ r, d, s: asked.length ? scoreTokens(asked, dishTokens(d, r)) : 0 })))
+    .sort((a, b) => b.s - a.s || b.d.rating - a.d.rating);
+  const seen = new Set<string>();
+  return options
+    .filter(({ d }) => {
+      const base = d.name.split(" (")[0];
+      return !seen.has(base) && seen.add(base);
+    })
+    .slice(0, 3)
+    .map(({ r, d }) => ({ dish_id: d.id, name: d.name, price: d.price, restaurant_id: r.id, restaurant_name: r.name }));
 }
 
 export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
@@ -318,6 +349,8 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
     }
   }
   notes.push(...unsafeNamedDishes(new Set([...qGroups, ...dishGroups].map((g) => g[0])), profile.city, snap, c));
+  const alternatives = results.length ? [] : closestDishes([...qGroups, ...dishGroups], cuisine, profile, snap, c, now);
+  if (alternatives.length) notes.push(`Closest dishes Twiggy can deliver: ${alternatives.map((a) => `${a.name} ₹${a.price} from ${a.restaurant_name}`).join("; ")}. Offer these.`);
   if (!results.length) {
     notes.push(
       `Nothing in ${profile.city} matches all constraints (${dietLabel(c.diet)}${c.allergens.length ? `, no ${c.allergens.join("/")}` : ""}${c.maxPrice ? `, ≤ ₹${c.maxPrice}` : ""}${c.maxEtaMinutes ? `, ≤ ${c.maxEtaMinutes} min` : ""}). Tell the user honestly and suggest relaxing a non-safety preference (price, time, cuisine). Never relax diet or allergens.`,
@@ -338,6 +371,7 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
       void _sortPrice;
       return r;
     }),
+    ...(alternatives.length ? { alternatives } : {}),
     excluded_for_your_safety: excludedForSafety,
     warnings: allergenWarnings(c.allergens),
     notes,

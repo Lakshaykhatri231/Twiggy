@@ -48,8 +48,8 @@ export interface ReplyReading {
   outputTokens: number;
 }
 
-export async function readReply(userText: string, askedText: string): Promise<ReplyReading> {
-  if (isPlainYes(userText)) return { reply: "affirmative", inputTokens: 0, outputTokens: 0 };
+export async function readReply(userText: string, askedText: string, billTotal?: number): Promise<ReplyReading> {
+  if (isPlainYes(userText, billTotal)) return { reply: "affirmative", inputTokens: 0, outputTokens: 0 };
   try {
     const { text, usage } = await generateText({
       model: llm(),

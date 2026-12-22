@@ -6,7 +6,7 @@
  * 2. isPlainYes: is this message nothing but a yes? Other wordings are read in reply.ts.
  * 3. needsClarification: should Genie ask ONE question instead of acting?
  */
-import { normalizeAllergens, type Allergen } from "../domain/allergens";
+import { allergensIn, normalizeAllergens, type Allergen } from "../domain/allergens";
 import { stricterDiet } from "../domain/guardrails";
 import type { Diet } from "../domain/allergens";
 import { spokenNumbers, toLatin } from "../domain/hinglish";
@@ -29,6 +29,21 @@ function lower(t: string) {
   return toLatin(t).toLowerCase().replace(/[।]/g, ".").replace(/[’']/g, "'").replace(/\s+/g, " ").trim();
 }
 
+const AVOIDS = new RegExp(
+  [
+    String.raw`\b(?:all?erg\w*|alerg\w*|intoleran\w*|c(?:o)?eliacs?)\b`,
+    String.raw`\b(?:makes?|made|get|gets|got)\b.{0,20}\b(?:sick|ill|rash|rashes|hives|unwell)\b`,
+    String.raw`\b(?:kills?|die|react|reacts|reaction|hospital|anaphyla\w*|sensitive to)\b`,
+    String.raw`\b(?:can't|cant|cannot|can not|don't|dont|do not|must not|mustn't|shouldn't|should not|never)\s+(?:have|eat|take|consume|tolerate|digest|touch)\b`,
+    String.raw`\b(?:nothing|not anything|avoid|avoiding|without|free (?:of|from))\b`,
+    String.raw`\bse\s+(?:problem|dikkat|takleef|taklif|pareshani|reaction)\b`,
+    String.raw`\b(?:suit|hazam|pachta|pachti)\s+(?:\w+\s+)?(?:nahi|nahin|nai)\b|\b(?:nahi|nahin|nai)\s+(?:suit|hazam|pachta|pachti|khata|khati|kha sakta|kha sakti)\b`,
+    String.raw`\b(?:wal[aei]|cheez|cheezein|khana)\b.{0,12}\b(?:mat|nahi|nahin)\b`,
+  ].join("|"),
+);
+/** "I'm not allergic to milk", "don't avoid nuts" state no new rule. (They never remove one either.) */
+const NOT_ALLERGIC = /\b(?:not|no longer|isn't|aren't|don't|dont|never)\s+(?:\w+\s+)?(?:all?ergic|avoid)|\bno\s+(?:\w+\s+)?allerg(?:y|ies)\b/;
+
 /** Allergen phrases: "no peanuts", "allergic to soy", "without dairy", "nut-free", "peanut nahi", "anda mat daalna". */
 function extractAllergens(t: string): Allergen[] {
   const found: string[] = [];
@@ -40,7 +55,10 @@ function extractAllergens(t: string): Allergen[] {
   for (const m of t.matchAll(/\b([a-z_]+)\s+(?:se\s+|ki\s+|ka\s+)?(?:allergy|allergic)\b/g)) found.push(m[1]);
   for (const m of t.matchAll(/\b([a-z_]+)\s+ke\s+(?:bina|bagair|bagar)\b/g)) found.push(m[1]);
   const words = found.map((w) => w.trim()).filter(Boolean);
-  return normalizeAllergens(words).allergens;
+  // Any other way of saying it ("peanuts make me sick", "I can't have milk"): when a clause talks about a bad
+  // reaction or avoiding food, every allergen named in it counts. Avoiding too much is safer than too little.
+  const inClauses = t.split(/[.;!?]|\bbut\b|\bpar\b|\blekin\b/).flatMap((c) => (AVOIDS.test(c) && !NOT_ALLERGIC.test(c) ? allergensIn(c) : []));
+  return [...new Set([...normalizeAllergens(words).allergens, ...inClauses])].sort();
 }
 
 function extractDiet(t: string): { diet?: Diet; implied: Allergen[] } {
@@ -60,11 +78,26 @@ function extractDiet(t: string): { diet?: Diet; implied: Allergen[] } {
   return { diet, implied };
 }
 
+/** "1,500" and "1.5k" to 1500. */
+function plainNumbers(t: string): string {
+  return t.replace(/(\d),(?=\d{2,3}\b)/g, "$1").replace(/\b(\d{1,2}(?:\.\d)?)\s?k\b/g, (_m, n: string) => String(Math.round(Number(n) * 1000)));
+}
+
 function extractBudget(t: string): { maxTotal?: number; liftBudget?: boolean } {
   if (/\b(no budget|budget (?:is )?(?:fine|ok|okay|doesn't matter|not an issue)|ignore (?:the )?budget|price (?:doesn't|does not) matter|any price|paisa matter nahi)\b/.test(t)) {
     return { liftBudget: true };
   }
+  const notTime = String.raw`(?!\d)(?!\s*(?:min|mins|minutes|km|people|log|persons?))`;
   const pats = [
+    // "don't spend more than 300", "should not exceed 300", "300 se zyada nahi"
+    new RegExp(String.raw`\b(?:not|don't|dont|never|can't|cannot|no|shouldn't)\b[^.;,]{0,40}\b(?:more than|exceed|over|above|cross|beyond)\s*${NUM}${notTime}`),
+    new RegExp(String.raw`${NUM}\s*se\s+(?:zyada|jyada|zada|upar|oopar)\s+(?:\w+\s+)?(?:nahi|nahin|nai|mat|na)\b`),
+    new RegExp(String.raw`\blimit(?:\s+(?:is|of|hai))?\s*${NUM}${notTime}`),
+    new RegExp(String.raw`\b(?:cap|keep)\s+(?:\w+\s+){0,2}(?:at|to)\s*${NUM}${notTime}`),
+    // "I only have 200 rupees", "sirf 200 rupaye hain"
+    new RegExp(String.raw`\b(?:only|just|sirf|bas)\s+(?:have|got|spend)\s*${NUM}${notTime}`),
+    new RegExp(String.raw`\b(?:have|got|spend)\s+(?:only|just)\s*${NUM}${notTime}`),
+    new RegExp(String.raw`\b(?:sirf|bas|only)\s+(\d{2,6})\s*(?:₹|rs\b\.?|rupees?|rupa(?:y|iy)[ea])`),
     new RegExp(String.raw`\b(?:under|below|within|less than|max(?:imum)?|upto|up to|not more than|budget(?: of| is)?|at most|tak)\s*${NUM}(?!\s*(?:min|mins|minutes|km|people|log|persons?))`),
     new RegExp(String.raw`${NUM}\s*(?:ke andar|se kam|tak|ke niche|ke neeche|or less|max|budget)\b`),
     // raising it to a named amount: "raise my budget to 300", "₹230 is fine", "250 chalega"
@@ -112,7 +145,7 @@ function extractPartySize(t: string): number | undefined {
 }
 
 export function extractTurnConstraints(text: string): TurnConstraints {
-  const t = spokenNumbers(lower(text));
+  const t = plainNumbers(spokenNumbers(lower(text)));
   const { diet, implied } = extractDiet(t);
   const allergens = [...new Set([...extractAllergens(t), ...implied])].sort() as Allergen[];
   return {
@@ -130,14 +163,16 @@ export function extractTurnConstraints(text: string): TurnConstraints {
 export type Reply = "affirmative" | "negative" | "other";
 
 const YES_PHRASES =
-  /\b(?:yes+|yeah|yep|yup|sure|ok+|okay|confirm(?:ed)?|go ahead|(?:place|order|book) (?:it|the order|order)|do it|proceed|please|haan ?ji|haan|han|ji|the+k hai|thik hai|(?:order )?kar ?(?:do|do na)|👍|✅)(?=\W|$)|[👍✅]/gu;
+  /\b(?:yes+|yeah|yep|yup|sure|ok+|okay|(?:i )?confirm(?:ed)?|go ahead|(?:place|order|book) (?:it|the order|order)|do it|proceed|please|haan ?ji|haan|han|ji|the+k hai|thik hai|(?:order )?kar ?(?:do|do na)|👍|✅)(?=\W|$)|[👍✅]/gu;
 
 /**
  * True only when the whole message is made of yes words: "yes", "haan kar do", "sure, place the order".
+ * Repeating the exact amount on the bill is fine ("yes, I confirm ₹1260"); any other number is not.
  * Anything with other words in it ("theek hai, sochta hoon") is read for meaning in reply.ts.
  */
-export function isPlainYes(text: string): boolean {
-  const t = lower(text);
+export function isPlainYes(text: string, billTotal?: number): boolean {
+  let t = plainNumbers(lower(text));
+  if (billTotal != null) t = t.replace(new RegExp(String.raw`(?:₹|\brs\.?)?\s*\b${billTotal}\b\s*(?:rupees?|rs\b)?`), " ");
   if (!t || t.includes("?")) return false;
   const rest = t.replace(YES_PHRASES, "");
   return rest !== t && !/[\p{L}\p{N}]/u.test(rest);
