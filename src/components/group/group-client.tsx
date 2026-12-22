@@ -37,7 +37,7 @@ export function GroupClient({ token, initial, loggedIn }: { token: string; initi
     if (v.status === "ordered" || v.status === "expired") return;
     const es = new EventSource(`/api/groups/${token}/stream`);
     es.addEventListener("group", (e) => setV(JSON.parse((e as MessageEvent).data) as GroupViewData));
-    es.onerror = () => es.close();
+    // No onerror: the server ends each connection after about 280 s, and EventSource then reconnects by itself.
     return () => es.close();
   }, [token, v.status]);
 

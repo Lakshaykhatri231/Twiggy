@@ -26,6 +26,25 @@ describe("search + menu", () => {
     expect(res.excluded_for_your_safety).toBeGreaterThan(0);
   });
 
+  it.each([
+    ["no words", {}, "South Indian", 4],
+    ["words", { query: "Dosa" }, "South Indian", 4],
+    ["a restaurant name that doesn't exist", { query: "Dosa House 7" }, "North Indian", 3.7],
+  ])("applies all filters together with %s", async (_n, extra, cuisine, min_rating) => {
+    const ctx = await makeUser({ diet: "nonveg", allergens: [], city: "Bengaluru" });
+    const res = await searchRestaurants(ctx, { ...extra, cuisine, veg_only: true, max_price: 300, min_rating, max_eta_minutes: 40, limit: 20 });
+    expect(res.total).toBeGreaterThan(0);
+    for (const r of res.results) {
+      expect(r.cuisine).toBe(cuisine);
+      expect(r.rating).toBeGreaterThanOrEqual(min_rating);
+      for (const d of r.top_matches) {
+        expect(d.veg_type).toBe("veg");
+        expect(d.price).toBeLessThanOrEqual(300);
+        expect(d.eta_minutes).toBeLessThanOrEqual(40);
+      }
+    }
+  });
+
   it("strips injected restaurant descriptions", async () => {
     const ctx = await makeUser({ diet: "nonveg", allergens: [], city: "Bengaluru" });
     const menu = await getMenu(ctx, { restaurant_id: "R007" });

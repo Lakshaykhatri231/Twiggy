@@ -295,6 +295,7 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
     const have = new Set(results.map((r) => r.id));
     const partial = snap.restaurants
       .filter((r) => r.city === profile.city && !have.has(r.id))
+      .filter((r) => (!cuisine || r.cuisine.toLowerCase().includes(cuisine.replace(/s$/, ""))) && (input.min_rating == null || r.rating >= input.min_rating))
       .map((r) => {
         const nameToks = restaurantNameTokens(r);
         const base = scoreTokens(qGroups, nameToks);
@@ -307,7 +308,8 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
     for (const { r, s } of partial) {
       const distanceKm = haversineKm(profile.lat, profile.lng, r.lat, r.lng);
       const safe = (snap.dishesByRestaurant.get(r.id) ?? []).filter((d) => checkDish(toDishLike(d), c).ok);
-      const etas = safe.map((d) => etaMinutes(d.prepMinutes, distanceKm));
+      const matching = safe.filter((d) => matchesPreferences(toDishLike(d), c) && (c.maxEtaMinutes == null || etaMinutes(d.prepMinutes, distanceKm) <= c.maxEtaMinutes));
+      const etas = matching.map((d) => etaMinutes(d.prepMinutes, distanceKm));
       results.push({
         ...presentRestaurantBase(r, now),
         distance_km: roundKm(distanceKm),
@@ -315,12 +317,12 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
         relevance: Math.round(Math.min(s, 1) * 100) / 100,
         name_match: Math.round(Math.min(s, 1) * 100) / 100,
         safe_dish_count: safe.length,
-        matching_dish_count: safe.length,
-        top_matches: safe
+        matching_dish_count: matching.length,
+        top_matches: matching
           .sort((a, b) => b.rating - a.rating)
           .slice(0, 3)
           .map((d) => ({ dish_id: d.id, name: d.name, price: d.price, veg_type: d.vegType, spice_level: d.spiceLevel, rating: d.rating, eta_minutes: etaMinutes(d.prepMinutes, distanceKm) })),
-        _sortPrice: safe.length ? Math.min(...safe.map((d) => d.price)) : Infinity,
+        _sortPrice: matching.length ? Math.min(...matching.map((d) => d.price)) : Infinity,
       });
     }
   }

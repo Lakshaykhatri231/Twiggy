@@ -36,7 +36,7 @@ export function LiveOrder({ orderId, onStatus, compact }: { orderId: string; onS
       onStatus?.(data);
     });
     es.addEventListener("end", () => es.close());
-    es.onerror = () => es.close();
+    // No onerror: the server ends each connection after about 280 s, and EventSource then reconnects by itself.
     return () => es.close();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderId]);
