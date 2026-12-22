@@ -2,7 +2,7 @@
  * Genie's confirmation gate — runs in code before place_order ever reaches Twiggy.
  *
  * The model cannot satisfy it by "saying" the user agreed: it reads the persisted
- * turn counter + the classification of the user's REAL latest message.
+ * turn counter + a separate reading of the user's REAL latest message (reply.ts).
  */
 import { HIGH_VALUE_THRESHOLD } from "../domain/guardrails";
 import type { Reply } from "./constraints";
@@ -24,7 +24,7 @@ export function placeOrderGate(state: GenieState, confirmationId: string | undef
     return deny("Use the confirmation_id of the latest preview the user saw. If the cart changed, call preview_order again and re-confirm.");
   }
   if (latestReply !== "affirmative") {
-    return deny("The user's latest message is not a clear yes to the preview. Ask whether they want to place the order (or what to change), then wait.");
+    return deny("The user's latest message does not clearly agree to the preview. If they asked for a change or a question, handle that. Otherwise ask, in their language and in fresh words, whether to place the order. Never demand a particular word such as \"yes\".");
   }
   if (pv.highValue || pv.overBudget) {
     const confirmedAgain = state.reconfirmForPreview === pv.id && state.reconfirmAskedTurn != null && state.reconfirmAskedTurn < state.turn;

@@ -19,8 +19,9 @@ import { menuWords } from "../domain/search";
 import { getUsual } from "../domain/memory";
 import { getProfile } from "../domain/profile";
 import { TwiggyError } from "../domain/errors";
-import { classifyReply, extractTurnConstraints, needsClarification, type Reply } from "./constraints";
+import { extractTurnConstraints, needsClarification, type Reply } from "./constraints";
 import { placeOrderGate } from "./gates";
+import { readReply, type ReplyReading } from "./reply";
 import { buildInstructions } from "./prompt";
 import { llm, modelId, providerOptions } from "./model";
 import { mergeTurn, parseState, type GenieState } from "./state";
@@ -218,17 +219,22 @@ export async function runGenieTurn(input: TurnInput) {
   if (!userText) throw new TwiggyError("VALIDATION_ERROR", "Empty message.");
   if (userText.length > 2000) throw new TwiggyError("VALIDATION_ERROR", "Message too long.");
 
-  // ── deterministic understanding of the turn ──
-  const reply = classifyReply(userText);
+  // ── understanding the turn: safety constraints are read in code, never by a model ──
   let state = parseState(convo.state);
   state = { ...state, turn: state.turn + 1 };
-  state = mergeTurn(state, extractTurnConstraints(userText), reply);
+  state = mergeTurn(state, extractTurnConstraints(userText));
 
-  const [profile, cart, snap, pastOrders] = await Promise.all([
+  const lastAsked = history.findLast((m) => m.role === "assistant");
+  const reading: Promise<ReplyReading> = state.lastPreview
+    ? readReply(userText, lastAsked ? textOf(lastAsked) : "")
+    : Promise.resolve({ reply: "other", inputTokens: 0, outputTokens: 0 }); // no bill on screen, nothing to agree to
+
+  const [profile, cart, snap, pastOrders, { reply, ...replyUsage }] = await Promise.all([
     getProfile(input.userId),
     viewCart({ userId: input.userId }),
     catalog(),
     db.select({ n: sql<number>`count(*)::int` }).from(orders).where(eq(orders.userId, input.userId)),
+    reading,
   ]);
   const hasPastOrders = (pastOrders[0]?.n ?? 0) > 0;
   const clarifyReason = needsClarification(userText, { hasHistory: history.some((m) => m.role === "assistant"), cartEmpty: cart.empty, hasPastOrders, menuWords: menuWords(snap) });
@@ -239,7 +245,7 @@ export async function runGenieTurn(input: TurnInput) {
   const cuisines = clarifyReason ? [...new Set(snap.restaurants.filter((r) => r.city === profile.city && r.isOpen).map((r) => r.cuisine))] : [];
   // Decided in code: with English tool results around it, the model tends to answer Hinglish in English
   const language = input.language === "en" && (isHinglish(userText) || hasDevanagari(userText)) ? "hinglish" : input.language;
-  const instructions = buildInstructions(profile, state, cart, { clarifyReason, usual, language, now: input.now, cuisines });
+  const instructions = buildInstructions(profile, state, cart, { clarifyReason, usual, language, agreed: reply === "affirmative", now: input.now, cuisines });
   const messages = [...history, input.message].slice(-40);
 
   // ── tools: Twiggy MCP, wrapped with the code gates ──
@@ -273,8 +279,8 @@ export async function runGenieTurn(input: TurnInput) {
     try {
       // a failed model call rejects the usage promise; still save the conversation and a trace
       const usage = await Promise.resolve(result.totalUsage).catch(() => ({ inputTokens: 0, outputTokens: 0 }));
-      const inputTokens = usage.inputTokens ?? 0;
-      const outputTokens = usage.outputTokens ?? 0;
+      const inputTokens = (usage.inputTokens ?? 0) + replyUsage.inputTokens;
+      const outputTokens = (usage.outputTokens ?? 0) + replyUsage.outputTokens;
       const title = convo.title ?? userText.slice(0, 60);
       await db
         .update(conversations)

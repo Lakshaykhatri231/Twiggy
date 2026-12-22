@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { classifyReply, extractTurnConstraints, needsClarification } from "@/server/agent/constraints";
+import { extractTurnConstraints, isPlainYes, needsClarification } from "@/server/agent/constraints";
 import { hasDevanagari, isHinglish, spokenNumbers, toLatin } from "@/server/domain/hinglish";
 import { closestMenuWords } from "@/server/domain/menu-words";
 
@@ -44,8 +44,8 @@ describe("safety rules understand Hindi script and speech", () => {
     expect(extractTurnConstraints("zyada teekha nahi")).toMatchObject({ maxSpice: 2 });
   });
   it("yes and no", () => {
-    for (const s of ["हाँ", "हां जी", "ठीक है", "हाँ, कर दो"]) expect(classifyReply(s), s).toBe("affirmative");
-    for (const s of ["नहीं", "मत करो", "अभी नहीं"]) expect(classifyReply(s), s).toBe("negative");
+    for (const s of ["हाँ", "हां जी", "ठीक है", "हाँ, कर दो"]) expect(isPlainYes(s), s).toBe(true);
+    for (const s of ["नहीं", "मत करो", "अभी नहीं"]) expect(isPlainYes(s), s).toBe(false);
   });
 });
 

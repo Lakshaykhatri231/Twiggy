@@ -51,7 +51,8 @@ Hidden tests connect to the live `/mcp` and run 15 ordering tasks, including all
 - `src/server/domain/` every business rule. MCP tools, REST routes and Genie all go through it, so no path skips a guardrail.
 - `src/server/mcp/` MCP tools. `src/server/auth/` sessions, tokens, OAuth 2.1.
 - `src/server/agent/` Genie, a real MCP client of our own `/mcp`:
-  - `constraints.ts` reads allergens, diet, budget, spice and yes/no from the user's words, without an LLM.
+  - `constraints.ts` reads allergens, diet, budget, spice and a plain yes from the user's words, without an LLM.
+  - `reply.ts` reads what the user meant by their answer to the bill ("karo karo, aaj toh khayenge" is a yes). A small model call only labels the messages; `decideReply()` decides in code, and any doubt or error is not a yes.
   - `gates.ts` refuses `place_order` without a real yes to a preview the user saw.
   - `prompt.ts` instructions. `model.ts` provider switch (`LLM_PROVIDER=azure|google`).
   - `voice.ts` transcription, spoken script and speech. `latin-stream.ts` keeps Hindi script out of English and Hinglish replies.

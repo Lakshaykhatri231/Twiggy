@@ -74,3 +74,11 @@ Asked "something nice", Gemini offered "Cheesy Pizza", which is not on any menu.
 ## 8. get_menu rejected a restaurant name
 
 The user asked for "Spice Junction 13". The model passed the name as `restaurant_id`, the schema (10 characters max) rejected it, and the trace showed `get_menu ✗ undefined`. `get_menu` now also resolves an exact restaurant name or a short id (`r13`). Anything else returns `NOT_FOUND` with a hint to use `search_restaurants`. A test covers all three cases.
+
+## 9. "Karo karo, aaj toh khayenge" was not accepted as a yes (found by a user, not by the evals)
+
+A user answered the bill with "Karo karo, aaj toh khayenge yum yum" ("do it, today we feast"). The confirmation gate used a fixed list of yes words that had "kar do" but not "karo", so it refused the order, and Genie demanded "a direct yes" twice. The list was also wrong the other way: "theek hai, sochta hoon" ("ok, I'll think about it") counted as a yes because it contains "theek hai". Our evals missed both, because their scripted users only say things like "Yes, place it" and "haan".
+
+**Change:** a message made only of yes words is still accepted in code. Any other answer to a bill goes to a small separate model call (`src/server/agent/reply.ts`) that has no tools and never sees menus. It only labels what Genie asked and what the user meant. `decideReply()` makes the decision in code, and a doubt, error or timeout is not a yes. `placeOrderGate` still requires a bill shown in an earlier turn, the latest confirmation id, and a second confirmation for large amounts.
+
+Our first version gave the model one combined instruction. It read "haan karo" in reply to "Shall I add Gulab Jamun?" as a yes to the bill, and rewording it made it miss real yeses. Separate labels combined in code fixed both.

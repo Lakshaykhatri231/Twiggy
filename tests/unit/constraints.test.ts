@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { classifyReply, extractTurnConstraints, needsClarification } from "@/server/agent/constraints";
+import { extractTurnConstraints, isPlainYes, needsClarification } from "@/server/agent/constraints";
 
 describe("extractTurnConstraints", () => {
   it("parses the flagship request", () => {
@@ -57,15 +57,14 @@ describe("extractTurnConstraints", () => {
   });
 });
 
-describe("classifyReply", () => {
+describe("isPlainYes", () => {
   it.each(["yes", "Yes!", "yeah go ahead", "haan", "haan kar do", "ok", "confirm", "place it", "👍", "theek hai, order kar do", "sure, place the order"])(
-    "affirmative: %s",
-    (t) => expect(classifyReply(t)).toBe("affirmative"),
+    "plain yes: %s",
+    (t) => expect(isPlainYes(t)).toBe(true),
   );
-  it.each(["no", "wait", "not yet", "no, change it", "cancel", "nahi"])("negative: %s", (t) => expect(classifyReply(t)).toBe("negative"));
-  it.each(["yes but make it two", "ok also add a dessert", "what about desserts?", "ok can you swap the paneer?", "tell me more about the restaurant"])(
-    "not a go-ahead: %s",
-    (t) => expect(classifyReply(t)).not.toBe("affirmative"),
+  it.each(["no", "wait", "not yet", "cancel", "nahi", "yes but make it two", "ok also add a dessert", "ok?", "theek hai, sochta hoon", "ok wait", "haan 3 kar do", "karo karo, aaj toh khayenge", "", "..."])(
+    "needs reading or is not a yes: %s",
+    (t) => expect(isPlainYes(t)).toBe(false),
   );
 });
 

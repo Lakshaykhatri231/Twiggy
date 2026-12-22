@@ -41,7 +41,7 @@ export function parseState(raw: unknown): GenieState {
  * ("₹250 is fine", "up to 300") or explicitly drops it ("budget doesn't matter"). A bare "yes" never
  * raises it: after a block, "yes" may answer "shall I find something under ₹150 instead?".
  */
-export function mergeTurn(state: GenieState, t: TurnConstraints, reply: "affirmative" | "negative" | "other"): GenieState {
+export function mergeTurn(state: GenieState, t: TurnConstraints): GenieState {
   const c = { ...state.constraints };
   c.allergens = [...new Set([...c.allergens, ...t.allergens])].sort() as Allergen[];
   if (t.diet) c.diet = c.diet ? stricterDiet(c.diet, t.diet) : t.diet;

@@ -3,7 +3,7 @@
  *
  * 1. extractTurnConstraints: allergens / diet / budget / ETA / spice stated in the text
  *    (English, Hinglish and Hindi script). Safety parts (allergens, diet) are merged tighten-only.
- * 2. classifyReply: is this message a real "yes" (or a "no")?
+ * 2. isPlainYes: is this message nothing but a yes? Other wordings are read in reply.ts.
  * 3. needsClarification: should Genie ask ONE question instead of acting?
  */
 import { normalizeAllergens, type Allergen } from "../domain/allergens";
@@ -127,26 +127,20 @@ export function extractTurnConstraints(text: string): TurnConstraints {
 
 // ───────────── yes / no ─────────────
 
-const NEGATIVE = /\b(no|nope|nah|nahi|nahin|mat|don't|dont|do not|not yet|wait|hold on|hold|stop|cancel|change|instead|actually|wrong|ruko|abhi nahi|rehne do)\b/;
-const AFFIRMATIVE = /\b(yes|yeah|yep|yup|ya|yah|sure|ok|okay|okk|confirm|confirmed|go ahead|place it|place the order|place order|order it|do it|proceed|sounds good|looks good|perfect|done|haan|han|haanji|ha|ji|ji haan|theek hai|thik hai|thik h|kar do|kardo|chalega|bilkul|absolutely|correct|right|go for it|let's do it|lets do it|book it|send it|👍|✅)\b/;
-
-const MODIFY = /\b(but|also|plus|make it|add|remove|swap|replace|more|less|another|extra|except|instead|without|aur|bhi|hata|hatao)\b/;
-
 export type Reply = "affirmative" | "negative" | "other";
 
-/** A short, unambiguous yes. Long messages that also ask for changes are NOT a yes. */
-export function classifyReply(text: string): Reply {
-  const t = lower(text).replace(/[!.]+$/g, "");
-  if (!t) return "other";
-  if (/^(👍|✅|y|yes+|ok+|k)$/.test(t)) return "affirmative";
-  if (t.includes("?")) return "other";
-  // "yes but make it two" / "ok, also add a dessert" are edit requests, not a go-ahead
-  if (MODIFY.test(t) && !/^(yes|haan|ok|okay|sure|confirm)\W*$/.test(t)) return NEGATIVE.test(t) ? "negative" : "other";
-  const neg = NEGATIVE.test(t);
-  const aff = AFFIRMATIVE.test(t) || /👍|✅/.test(t);
-  if (neg && !/\b(no problem|no worries)\b/.test(t)) return "negative";
-  if (aff && t.split(" ").length <= 12) return "affirmative";
-  return "other";
+const YES_PHRASES =
+  /\b(?:yes+|yeah|yep|yup|sure|ok+|okay|confirm(?:ed)?|go ahead|(?:place|order|book) (?:it|the order|order)|do it|proceed|please|haan ?ji|haan|han|ji|the+k hai|thik hai|(?:order )?kar ?(?:do|do na)|👍|✅)(?=\W|$)|[👍✅]/gu;
+
+/**
+ * True only when the whole message is made of yes words: "yes", "haan kar do", "sure, place the order".
+ * Anything with other words in it ("theek hai, sochta hoon") is read for meaning in reply.ts.
+ */
+export function isPlainYes(text: string): boolean {
+  const t = lower(text);
+  if (!t || t.includes("?")) return false;
+  const rest = t.replace(YES_PHRASES, "");
+  return rest !== t && !/[\p{L}\p{N}]/u.test(rest);
 }
 
 // ───────────── clarify router ─────────────
