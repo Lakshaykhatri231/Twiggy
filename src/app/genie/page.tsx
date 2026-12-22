@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { and, eq } from "drizzle-orm";
 import type { UIMessage } from "ai";
 import { redirect } from "next/navigation";
-import { GenieChat } from "@/components/genie/genie-chat";
+import { GenieSession } from "@/components/genie/genie-session";
 import { currentSession } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import { conversations } from "@/server/db/schema";
@@ -29,7 +29,7 @@ export default async function GeniePage({ searchParams }: PageProps<"/genie">) {
       : undefined,
   ]);
   return (
-    <GenieChat
+    <GenieSession
       key={convo?.id ?? "new"}
       conversationId={convo?.id ?? null}
       initialMessages={(convo?.messages as UIMessage[]) ?? []}

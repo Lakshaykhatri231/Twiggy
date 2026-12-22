@@ -2,6 +2,7 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, rupees } from "@/lib/api";
 import { isLanguage, type Language } from "@/lib/language";
@@ -44,19 +45,24 @@ function isToolPart(p: AnyPart) {
   return p.type === "dynamic-tool" || p.type.startsWith("tool-");
 }
 
+export interface GenieChatProps {
+  conversationId: string | null;
+  initialMessages: UIMessage[];
+  initialCart: CartData;
+  profile: ProfileView;
+  firstName: string | null;
+  /** started in the browser after an earlier chat, so the cart from page load may be out of date */
+  refreshCart?: boolean;
+}
+
 export function GenieChat({
   conversationId,
   initialMessages,
   initialCart,
   profile,
   firstName,
-}: {
-  conversationId: string | null;
-  initialMessages: UIMessage[];
-  initialCart: CartData;
-  profile: ProfileView;
-  firstName: string | null;
-}) {
+  refreshCart,
+}: GenieChatProps) {
   const [convId] = useState(() => conversationId ?? crypto.randomUUID());
   const [cart, setCart] = useState<CartData>(initialCart);
   const [constraints, setConstraints] = useState<ConstraintsData | null>(null);
@@ -93,6 +99,10 @@ export function GenieChat({
       if (!window.location.search.includes(convId)) window.history.replaceState(null, "", `/genie?c=${convId}`);
     },
   });
+
+  useEffect(() => {
+    if (refreshCart) api<CartData>("/api/cart").then(setCart, () => {});
+  }, [refreshCart]);
 
   const busy = status === "submitted" || status === "streaming";
 
@@ -239,6 +249,11 @@ export function GenieChat({
                 <option value="hi">हिन्दी</option>
               </select>
             </label>
+            {messages.length > 0 && (
+              <Link href="/genie" prefetch={false} className="underline">
+                New chat
+              </Link>
+            )}
             {speaker.state !== "idle" && (
               <button type="button" onClick={speaker.stop} className="underline">
                 {speaker.state === "preparing" ? "Genie is about to speak… Stop" : "Genie is speaking. Stop"}
