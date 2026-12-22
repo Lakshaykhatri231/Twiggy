@@ -5,6 +5,8 @@ import { normalizeAllergens, type Allergen } from "./allergens";
 import { getProfile, profileConstraints, type Profile } from "./profile";
 import { TwiggyError } from "./errors";
 import { normalizeCity } from "./cities";
+import { toLatin } from "./hinglish";
+import { closestMenuWords } from "./menu-words";
 
 export interface Ctx {
   userId: string;
@@ -36,7 +38,7 @@ function stem(t: string) {
 }
 
 export function tokens(text: string): string[] {
-  return text
+  return toLatin(text)
     .toLowerCase()
     .replace(/[^a-z0-9 ]/g, " ")
     .split(/\s+/)
@@ -60,7 +62,7 @@ function expand(ts: string[]): string[][] {
 }
 
 /** Words that describe a preference rather than name food: turned into filters, not text matches. */
-const SPICY_WORDS = new Set(["spicy", "spicey", "hot", "teekha", "tikha", "teekhi", "fiery", "chatpata"]);
+const SPICY_WORDS = new Set(["spicy", "spicey", "hot", "teekha", "tikha", "teekhi", "tikhi", "teekhe", "fiery", "chatpata"]);
 const MILD_WORDS = new Set(["mild", "bland", "kam", "light", "plain"]);
 
 export function descriptorFilters(query: string): { minSpice?: number; maxSpice?: number } {
@@ -83,10 +85,23 @@ function vocabulary(snap: Awaited<ReturnType<typeof catalog>>): Set<string> {
   return v;
 }
 
+const GENERIC_DISH_WORDS = new Set(["special", "regular", "large", "small", "bowl", "combo", "family", "mini", "full", "half", "classic", "extra", "spicy", "plain"]);
+let menuWordsCache: { at: number; words: Set<string> } | null = null;
+/** Words from dish names only (no sizes or variants). */
+export function menuWords(snap: Awaited<ReturnType<typeof catalog>>): Set<string> {
+  if (menuWordsCache?.at === snap.at) return menuWordsCache.words;
+  const words = new Set<string>();
+  for (const d of snap.dishes) tokens(d.name.split(" (")[0]).forEach((t) => t.length >= 3 && !GENERIC_DISH_WORDS.has(t) && words.add(t));
+  menuWordsCache = { at: snap.at, words };
+  return words;
+}
+
 /** Keep only query terms that can match something; drop descriptors and filler. */
 function meaningfulGroups(query: string, snap: Awaited<ReturnType<typeof catalog>>): string[][] {
   const vocab = vocabulary(snap);
-  return expand(tokens(query))
+  // "chilly panner" → chilli paneer: a word the menu doesn't know becomes the closest one it does
+  const known = (t: string) => vocab.has(t) || SPICY_WORDS.has(t) || MILD_WORDS.has(t) || Boolean(SYNONYMS[t]);
+  return expand(tokens(query).flatMap((t) => (known(t) ? [t] : closestMenuWords(t, vocab))))
     .filter((g) => !SPICY_WORDS.has(g[0]) && !MILD_WORDS.has(g[0]))
     .filter((g) => g.some((t) => vocab.has(t)));
 }
@@ -104,6 +119,24 @@ function restaurantNameTokens(r: RestaurantRow) {
 
 function dishTokens(d: DishRow, r: RestaurantRow) {
   return new Set(tokens(`${d.name} ${r.cuisine}`));
+}
+
+/**
+ * Dishes the user named that Twiggy sells in their city but can't sell to them. Without this the agent only
+ * sees "no results" and guesses at a reason ("raise your budget?") when the real one is an allergen.
+ */
+function unsafeNamedDishes(said: Set<string>, city: string, snap: Awaited<ReturnType<typeof catalog>>, c: Constraints): string[] {
+  const byName = new Map<string, string | null>(); // dish → why it is blocked, or null once a safe one is found
+  for (const r of snap.restaurants) {
+    if (r.city !== city) continue;
+    for (const d of snap.dishesByRestaurant.get(r.id) ?? []) {
+      const name = d.name.split(" (")[0];
+      if (byName.get(name) === null || !tokens(name).every((t) => said.has(t))) continue;
+      const check = checkDish(toDishLike(d), c);
+      byName.set(name, check.ok ? null : check.violations.map((v) => v.message).join("; "));
+    }
+  }
+  return [...byName].flatMap(([name, why]) => (why ? [`Every ${name} in ${city} is unsafe for this user (${why}). Tell them that reason plainly, not budget or availability, then offer a safe alternative.`] : []));
 }
 
 // ───────────── search_restaurants ─────────────
@@ -284,6 +317,7 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
       notes.push(`No restaurant is named exactly "${q}". Closest name matches are listed; ask the user which one they meant before ordering.`);
     }
   }
+  notes.push(...unsafeNamedDishes(new Set([...qGroups, ...dishGroups].map((g) => g[0])), profile.city, snap, c));
   if (!results.length) {
     notes.push(
       `Nothing in ${profile.city} matches all constraints (${dietLabel(c.diet)}${c.allergens.length ? `, no ${c.allergens.join("/")}` : ""}${c.maxPrice ? `, ≤ ₹${c.maxPrice}` : ""}${c.maxEtaMinutes ? `, ≤ ${c.maxEtaMinutes} min` : ""}). Tell the user honestly and suggest relaxing a non-safety preference (price, time, cuisine). Never relax diet or allergens.`,

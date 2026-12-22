@@ -1,5 +1,6 @@
 import { createUIMessageStream, createUIMessageStreamResponse, toUIMessageStream, type UIMessage } from "ai";
 import { z } from "zod";
+import { LANGUAGES } from "@/lib/language";
 import { rateLimit } from "@/server/auth/rate-limit";
 import { requireSession } from "@/server/auth/session";
 import { verifyToken } from "@/server/auth/tokens";
@@ -12,6 +13,7 @@ export const maxDuration = 60;
 
 const Body = z.object({
   id: z.string().max(64).optional(),
+  language: z.enum(LANGUAGES).optional(),
   message: z.object({ id: z.string().max(100), role: z.literal("user"), parts: z.array(z.any()).max(10) }).passthrough(),
 });
 
@@ -56,7 +58,7 @@ export async function POST(req: Request) {
       originalMessages: original,
       execute: async ({ writer }) => {
         writer.write({ type: "start" });
-        const turn = await runGenieTurn({ userId, token, baseUrl, convo, message, emit: (part) => writer.write(part as never) });
+        const turn = await runGenieTurn({ userId, token, baseUrl, convo, message, language: parsed.data.language, emit: (part) => writer.write(part as never) });
         finalize = turn.finalize;
         writer.merge(
           toUIMessageStream({

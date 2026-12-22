@@ -2,13 +2,15 @@
  * Deterministic understanding of the user's turn — no LLM involved.
  *
  * 1. extractTurnConstraints: allergens / diet / budget / ETA / spice stated in the text
- *    (English + Hinglish). Safety parts (allergens, diet) are merged tighten-only.
+ *    (English, Hinglish and Hindi script). Safety parts (allergens, diet) are merged tighten-only.
  * 2. classifyReply: is this message a real "yes" (or a "no")?
  * 3. needsClarification: should Genie ask ONE question instead of acting?
  */
 import { normalizeAllergens, type Allergen } from "../domain/allergens";
 import { stricterDiet } from "../domain/guardrails";
 import type { Diet } from "../domain/allergens";
+import { spokenNumbers, toLatin } from "../domain/hinglish";
+import { closestMenuWords } from "../domain/menu-words";
 
 export interface TurnConstraints {
   allergens: Allergen[];
@@ -21,10 +23,10 @@ export interface TurnConstraints {
   partySize?: number;
 }
 
-const NUM = String.raw`(?:₹|rs\.?|inr|rupees?)?\s*(\d{2,6})\s*(?:₹|rs\.?|\/-|rupees?|bucks)?`;
+const NUM = String.raw`(?:₹|rs\.?|inr|rupees?)?\s*(\d{2,6})\s*(?:₹|rs\.?|\/-|rupees?|rupa(?:y|iy)[ea]|bucks)?`;
 
 function lower(t: string) {
-  return t.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, " ").trim();
+  return toLatin(t).toLowerCase().replace(/[।]/g, ".").replace(/[’']/g, "'").replace(/\s+/g, " ").trim();
 }
 
 /** Allergen phrases: "no peanuts", "allergic to soy", "without dairy", "nut-free", "peanut nahi", "anda mat daalna". */
@@ -34,8 +36,9 @@ function extractAllergens(t: string): Allergen[] {
   const cue = new RegExp(String.raw`\b(?:no|without|allergic to|allergy to|allergies to|avoid|avoiding|free of|cannot eat|can't eat|cant eat|don't eat|dont eat|bina|except)\s+((?:[a-z_-]+)(?:\s*(?:,|and|or|&)\s*[a-z_-]+)*)` + stopAt, "g");
   for (const m of t.matchAll(cue)) found.push(...m[1].split(/\s*(?:,|\band\b|\bor\b|&)\s*/));
   for (const m of t.matchAll(/\b([a-z_]+)[- ]free\b/g)) found.push(m[1]);
-  for (const m of t.matchAll(/\b([a-z_]+)\s+(?:nahi|nahin|nai|mat|na)\b/g)) found.push(m[1]);
-  for (const m of t.matchAll(/\b([a-z_]+)\s+(?:allergy|allergic)\b/g)) found.push(m[1]);
+  for (const m of t.matchAll(/\b([a-z_]+)\s+(?:bilkul\s+)?(?:nahi|nahin|nai|mat|na)\b/g)) found.push(m[1]);
+  for (const m of t.matchAll(/\b([a-z_]+)\s+(?:se\s+|ki\s+|ka\s+)?(?:allergy|allergic)\b/g)) found.push(m[1]);
+  for (const m of t.matchAll(/\b([a-z_]+)\s+ke\s+(?:bina|bagair|bagar)\b/g)) found.push(m[1]);
   const words = found.map((w) => w.trim()).filter(Boolean);
   return normalizeAllergens(words).allergens;
 }
@@ -51,7 +54,7 @@ function extractDiet(t: string): { diet?: Diet; implied: Allergen[] } {
   if (/\bjain\b/.test(t)) set("jain");
   if (/\b(i am|i'm|im|we are|we're|i eat|main|hum)\s+(?:a\s+|pure\s+|strict\s+|strictly\s+)?(vegetarian|veg|shakahari)\b/.test(t)) set("veg");
   if (/\b(vegetarian|veg|shakahari)\s+(only|hi|food|meal|dinner|lunch|breakfast|options?|something|khana)\b/.test(t)) set("veg");
-  if (/\b(only|pure|strictly)\s+(vegetarian|veg)\b/.test(t)) set("veg");
+  if (/\b(only|pure|strictly|sirf|shuddh)\s+(vegetarian|veg|shakahari)\b/.test(t)) set("veg");
   if (/\b(a|some)\s+vegetarian\b/.test(t)) set("veg");
   if (/\b(eggetarian|eggitarian)\b/.test(t)) set("eggetarian");
   return { diet, implied };
@@ -80,17 +83,18 @@ function extractBudget(t: string): { maxTotal?: number; liftBudget?: boolean } {
 
 function extractEta(t: string): number | undefined {
   const m =
-    t.match(/\b(?:in|within|under|less than|before|max)\s*(\d{1,3})\s*(?:min|mins|minutes)\b/) ??
-    t.match(/\b(\d{1,3})\s*(?:min|mins|minutes)\s*(?:mein|me|tak|or less|max)?\b/);
+    t.match(/\b(?:in|within|under|less than|before|max)\s*(\d{1,3})\s*(?:min|mins|minutes?)\b/) ??
+    t.match(/\b(\d{1,3})\s*(?:min|mins|minutes?)\s*(?:mein|me|tak|or less|max)?\b/);
   if (!m) return undefined;
   const n = Number(m[1]);
   return n >= 10 && n <= 180 ? n : undefined;
 }
 
 function extractSpice(t: string): { minSpice?: number; maxSpice?: number } {
+  if (/\b(spicy|(?:teekh|tikh)[aie])\s+(?:bilkul\s+)?(nahi|nahin|mat|na)\b/.test(t)) return { maxSpice: 2 };
   if (/\b(less|not|no|kam|without|non)[- ]?(spicy|teekha|tikha|hot|spice)\b|\bmild\b|\bbland\b/.test(t)) return { maxSpice: 2 };
-  if (/\b(extra|very|really|super|bahut|zyada)\s+(spicy|teekha|tikha|hot)\b/.test(t)) return { minSpice: 4 };
-  if (/\b(spicy|teekha|tikha|chatpata|fiery)\b/.test(t)) return { minSpice: 3 };
+  if (/\b(extra|very|really|super|bahut|zyada)\s+(spicy|(?:teekh|tikh)[aie]|hot)\b/.test(t)) return { minSpice: 4 };
+  if (/\b(spicy|(?:teekh|tikh)[aie]|chatpata|fiery)\b/.test(t)) return { minSpice: 3 };
   return {};
 }
 
@@ -108,7 +112,7 @@ function extractPartySize(t: string): number | undefined {
 }
 
 export function extractTurnConstraints(text: string): TurnConstraints {
-  const t = lower(text);
+  const t = spokenNumbers(lower(text));
   const { diet, implied } = extractDiet(t);
   const allergens = [...new Set([...extractAllergens(t), ...implied])].sort() as Allergen[];
   return {
@@ -164,18 +168,22 @@ export interface ClarifyContext {
   hasHistory: boolean;
   cartEmpty: boolean;
   hasPastOrders: boolean;
+  /** words from dish names on the menu, so naming any dish we sell counts as a food signal */
+  menuWords?: ReadonlySet<string>;
 }
 
 /** Returns a reason when Genie must ask exactly one clarifying question instead of acting. */
 export function needsClarification(text: string, ctx: ClarifyContext): string | null {
   const t = lower(text).replace(/[?!.]+$/g, "");
   if (!t) return "empty message";
-  if (!ctx.hasHistory && ctx.cartEmpty && REFERENTIAL_ONLY.test(t)) {
+  // "two medu vada" starts like "two more" but names a dish
+  const namesDish = Boolean(ctx.menuWords && t.split(/[^a-z]+/).some((w) => w && closestMenuWords(w.replace(/s$/, ""), ctx.menuWords!).length));
+  if (!ctx.hasHistory && ctx.cartEmpty && !namesDish && REFERENTIAL_ONLY.test(t)) {
     return `The user said "${text.trim()}" but there is nothing in the conversation or cart it could refer to.`;
   }
   if (!ctx.hasHistory) {
-    const tokens = t.split(/[^a-zऀ-ॿ]+/).filter(Boolean);
-    const hasSignal = tokens.some((w) => FOOD_SIGNALS.has(w) || FOOD_SIGNALS.has(w.replace(/s$/, ""))) || /\d/.test(t);
+    const tokens = t.split(/[^a-z]+/).filter(Boolean);
+    const hasSignal = namesDish || tokens.some((w) => FOOD_SIGNALS.has(w) || FOOD_SIGNALS.has(w.replace(/s$/, ""))) || /\d/.test(t);
     if (!hasSignal) return `"${text.trim()}" doesn't say what kind of food the user wants.`;
     if (/\b(usual|same as last time|last time|repeat)\b/.test(t) && !ctx.hasPastOrders) {
       return "The user asked for their usual, but they have no past orders.";

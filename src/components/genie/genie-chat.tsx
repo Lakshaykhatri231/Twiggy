@@ -4,6 +4,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, rupees } from "@/lib/api";
+import { isLanguage, type Language } from "@/lib/language";
 import { KotChit, PreviewChit } from "./kot-chit";
 import { LiveOrder } from "./live-order";
 import { Markdown } from "./markdown";
@@ -30,6 +31,13 @@ interface Suggestions {
 const DIET_LABEL: Record<string, string> = { veg: "Vegetarian", jain: "Jain", eggetarian: "Eggetarian", nonveg: "Non-veg" };
 const ALLERGEN_LABEL: Record<string, string> = { peanut: "peanut", tree_nut: "tree nuts", dairy: "dairy", gluten: "gluten", egg: "egg", soy: "soy", shellfish: "shellfish", fish: "fish", sesame: "sesame" };
 
+const LANGUAGE_KEY = "twiggy-language";
+const PLACEHOLDER: Record<Language, string> = {
+  en: "Something spicy under ₹300, no peanuts…",
+  hinglish: "Kuch teekha, 300 ke andar, bina peanut…",
+  hi: "कुछ तीखा, 300 के अंदर, बिना मूंगफली…",
+};
+
 type AnyPart = UIMessage["parts"][number] & { type: string; data?: unknown; toolCallId?: string; state?: string };
 
 function isToolPart(p: AnyPart) {
@@ -53,7 +61,7 @@ export function GenieChat({
   const [cart, setCart] = useState<CartData>(initialCart);
   const [constraints, setConstraints] = useState<ConstraintsData | null>(null);
   const [input, setInput] = useState("");
-  const [lang, setLang] = useState<"en-IN" | "hi-IN">("en-IN");
+  const [lang, setLang] = useState<Language>("en");
   const [sugg, setSugg] = useState<Suggestions | null>(null);
   const [share, setShare] = useState<{ url?: string; error?: string } | null>(null);
   const speaker = useSpeaker(lang);
@@ -64,7 +72,7 @@ export function GenieChat({
     () =>
       new DefaultChatTransport({
         api: "/api/chat",
-        prepareSendMessagesRequest: ({ messages }) => ({ body: { id: convId, message: messages[messages.length - 1] } }),
+        prepareSendMessagesRequest: ({ messages, body }) => ({ body: { ...body, id: convId, message: messages[messages.length - 1] } }),
       }),
   );
 
@@ -81,12 +89,18 @@ export function GenieChat({
         .filter((p) => p.type === "text")
         .map((p) => (p as { text: string }).text)
         .join(" ");
-      speaker.speak(text);
+      void speaker.speak(text);
       if (!window.location.search.includes(convId)) window.history.replaceState(null, "", `/genie?c=${convId}`);
     },
   });
 
   const busy = status === "submitted" || status === "streaming";
+
+  useEffect(() => {
+    const saved = localStorage.getItem(LANGUAGE_KEY);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the saved choice only exists in the browser
+    if (isLanguage(saved)) setLang(saved);
+  }, []);
 
   useEffect(() => {
     if (initialMessages.length) return;
@@ -121,7 +135,9 @@ export function GenieChat({
     if (!t || busy) return;
     clearError();
     setInput("");
-    void sendMessage({ text: t });
+    speaker.stop();
+    if (speaker.enabled) speaker.unlock();
+    void sendMessage({ text: t }, { body: { language: lang } });
   }
 
   const rules = [
@@ -178,7 +194,7 @@ export function GenieChat({
           }}
         >
           <div className="flex items-end gap-2">
-            <VoiceInput lang={lang} disabled={busy} onInterim={setInput} onFinal={(t) => send(t)} />
+            <VoiceInput lang={lang} disabled={busy} onStart={speaker.stop} onFinal={send} />
             <label className="sr-only" htmlFor="genie-input">
               Message Genie
             </label>
@@ -195,7 +211,7 @@ export function GenieChat({
                   send(input);
                 }
               }}
-              placeholder={lang === "hi-IN" ? "Kuch teekha, 300 ke andar, bina peanut…" : "Something spicy under ₹300, no peanuts…"}
+              placeholder={PLACEHOLDER[lang]}
               className="max-h-40 min-h-10 flex-1 resize-none rounded-2xl border border-leaf-200 bg-surface px-4 py-2 text-[15px] placeholder:text-steel focus:border-leaf-700 focus:outline-none"
             />
             <button
@@ -212,12 +228,22 @@ export function GenieChat({
               Read replies aloud
             </label>
             <label className="inline-flex items-center gap-1.5">
-              Voice language
-              <select value={lang} onChange={(e) => setLang(e.target.value as "en-IN" | "hi-IN")} className="rounded border border-leaf-200 bg-surface px-1 py-0.5">
-                <option value="en-IN">English (India)</option>
-                <option value="hi-IN">Hindi / Hinglish</option>
+              Language
+              <select value={lang} onChange={(e) => {
+                  const next = e.target.value as Language;
+                  setLang(next);
+                  localStorage.setItem(LANGUAGE_KEY, next);
+                }} className="rounded border border-leaf-200 bg-surface px-1 py-0.5">
+                <option value="en">English</option>
+                <option value="hinglish">Hinglish</option>
+                <option value="hi">हिन्दी</option>
               </select>
             </label>
+            {speaker.state !== "idle" && (
+              <button type="button" onClick={speaker.stop} className="underline">
+                {speaker.state === "preparing" ? "Genie is about to speak… Stop" : "Genie is speaking. Stop"}
+              </button>
+            )}
           </div>
         </form>
       </section>

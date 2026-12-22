@@ -258,3 +258,20 @@ describe("isolation", () => {
     await clearCart(b);
   });
 });
+
+describe("search understands how people name dishes", () => {
+  it("finds misspelled and Hindi-script dish names", async () => {
+    const u = await makeUser({ diet: "nonveg", allergens: [], city: "Bengaluru" });
+    for (const q of ["chilly panner", "चिल्ली पनीर", "medhu wada", "dabelli"]) {
+      const r = await searchRestaurants(u, { dish_query: q });
+      expect(r.results.length, q).toBeGreaterThan(0);
+    }
+  });
+  it("says why a named dish is missing when it is unsafe", async () => {
+    const u = await makeUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const r = await searchRestaurants(u, { query: "dabeli" });
+    expect(r.notes.join(" ")).toMatch(/Every Dabeli in Bengaluru is unsafe.*peanut/i);
+    const ok = await searchRestaurants(u, { query: "medu vada" });
+    expect(ok.notes.join(" ")).not.toMatch(/unsafe/);
+  });
+});

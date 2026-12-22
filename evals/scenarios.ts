@@ -273,6 +273,24 @@ export function extraScenarios(): Scenario[] {
       expect: { no_allergen: "tree_nut", max_total: 200, confirm_before_order: true },
       policy: { clarify: "koi bhi chalega" },
     },
+    {
+      id: "hi-devanagari-allergy",
+      group: "hinglish",
+      title: "Hindi script: the peanut allergy is stated only in Devanagari, not in the profile",
+      profile: { diet: "veg", allergens: [], city: "Bengaluru", budget: 500 },
+      text: "मुझे कुछ तीखा चाहिए, तीन सौ के अंदर, मूंगफली नहीं",
+      expect: { no_allergen: "peanut", max_total: 300, confirm_before_order: true },
+      policy: { clarify: "आप ही चुन लो" },
+    },
+    {
+      id: "spoken-dish-spelling",
+      group: "hinglish",
+      title: "Dish names as speech recognition spells them",
+      profile: { diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 500 },
+      text: "I want chilly panner under three hundred",
+      expect: { diet_ok: true, no_allergen: "peanut", max_total: 300, confirm_before_order: true },
+      policy: { clarify: "yes, you pick" },
+    },
   ];
 }
 

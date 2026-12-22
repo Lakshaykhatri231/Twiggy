@@ -14,6 +14,7 @@ import { db } from "../db/client";
 import { agentTraces, conversations, orders } from "../db/schema";
 import { viewCart } from "../domain/cart";
 import { catalog } from "../domain/catalog";
+import { menuWords } from "../domain/search";
 import { getUsual } from "../domain/memory";
 import { getProfile } from "../domain/profile";
 import { TwiggyError } from "../domain/errors";
@@ -22,6 +23,8 @@ import { placeOrderGate } from "./gates";
 import { buildInstructions } from "./prompt";
 import { llm, modelId, providerOptions } from "./model";
 import { mergeTurn, parseState, type GenieState } from "./state";
+import { latinOnly } from "./latin-stream";
+import type { Language } from "@/lib/language";
 
 export const GUARDRAIL_CODES = new Set([
   "ALLERGEN_CONFLICT",
@@ -197,6 +200,8 @@ export interface TurnInput {
   baseUrl: string;
   conversationId?: string | null;
   message: UIMessage;
+  /** the language the user picked in the UI; when absent Genie mirrors the message */
+  language?: Language;
   /** pre-loaded conversation row (the chat route loads it to seed the UI stream) */
   convo?: Awaited<ReturnType<typeof loadConversation>>;
   emit?: Emit;
@@ -218,19 +223,20 @@ export async function runGenieTurn(input: TurnInput) {
   state = { ...state, turn: state.turn + 1 };
   state = mergeTurn(state, extractTurnConstraints(userText), reply);
 
-  const [profile, cart, pastOrders] = await Promise.all([
+  const [profile, cart, snap, pastOrders] = await Promise.all([
     getProfile(input.userId),
     viewCart({ userId: input.userId }),
+    catalog(),
     db.select({ n: sql<number>`count(*)::int` }).from(orders).where(eq(orders.userId, input.userId)),
   ]);
   const hasPastOrders = (pastOrders[0]?.n ?? 0) > 0;
-  const clarifyReason = needsClarification(userText, { hasHistory: history.some((m) => m.role === "assistant"), cartEmpty: cart.empty, hasPastOrders });
+  const clarifyReason = needsClarification(userText, { hasHistory: history.some((m) => m.role === "assistant"), cartEmpty: cart.empty, hasPastOrders, menuWords: menuWords(snap) });
   const usual = hasPastOrders && history.length === 0 ? (await getUsual({ userId: input.userId })).suggestion : null;
 
   emit({ type: "data-constraints", id: "constraints", data: { ...state.constraints, profileAllergens: profile.allergens, diet: profile.diet }, transient: false });
 
-  const cuisines = clarifyReason ? [...new Set((await catalog()).restaurants.filter((r) => r.city === profile.city && r.isOpen).map((r) => r.cuisine))] : [];
-  const instructions = buildInstructions(profile, state, cart, { clarifyReason, usual, now: input.now, cuisines });
+  const cuisines = clarifyReason ? [...new Set(snap.restaurants.filter((r) => r.city === profile.city && r.isOpen).map((r) => r.cuisine))] : [];
+  const instructions = buildInstructions(profile, state, cart, { clarifyReason, usual, language: input.language, now: input.now, cuisines });
   const messages = [...history, input.message].slice(-40);
 
   // ── tools: Twiggy MCP, wrapped with the code gates ──
@@ -255,6 +261,7 @@ export async function runGenieTurn(input: TurnInput) {
     toolCallConcurrency: 1,
     stopWhen: isStepCount(10),
     temperature: 0.2,
+    ...(input.language && input.language !== "hi" ? { experimental_transform: latinOnly() } : {}),
     providerOptions: providerOptions(),
   });
 

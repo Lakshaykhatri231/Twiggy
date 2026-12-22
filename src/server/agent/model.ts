@@ -102,13 +102,6 @@ export function llm(): LanguageModel {
   return google(modelId());
 }
 
-/** Model that accepts audio input for the voice fallback (Gemini only), or null. */
-export function audioLlm(): LanguageModel | null {
-  if (!process.env.GOOGLE_GENERATIVE_AI_API_KEY) return null;
-  google ??= createGoogleGenerativeAI({ fetch: fetchWithRetry });
-  return google(process.env.LLM_MODEL || "gemini-3.5-flash");
-}
-
 export function providerOptions() {
   if (provider() === "google" && /^gemini-(3|4)/.test(modelId())) return { google: { thinkingConfig: { thinkingLevel: thinkingLevel() } } };
   return undefined;

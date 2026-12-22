@@ -4,6 +4,7 @@ import type { NextConfig } from "next";
 // Cache Components (classic dynamic rendering keeps auth/cookie handling simple).
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  devIndicators: { position: "bottom-right" }, // bottom-left covers the chat's voice controls
   turbopack: {
     rules: {
       "*.css": {
