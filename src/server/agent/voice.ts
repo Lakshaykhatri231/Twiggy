@@ -122,9 +122,11 @@ export function plainSpeech(reply: string): string {
   return reply
     .split("\n")
     .filter((l) => !/^\s*(?:\d+[.)]|[-*•])\s+/.test(l) || ++items <= 2)
-    .map((l) => l.replace(/^\s*(?:\d+[.)]|[-•])\s+(.*?)[.,]?$/, "$1."))
+    .map((l) => l.replace(/^\s*(?:\d+[.)]|[-*•])\s+(.*?)[.,]?$/, "$1.").replace(/^(\*\*.*·.*[^.:])$/, "$1."))
     .join("\n")
     .replace(/[*_`#>|]/g, "")
+    .replace(/★\s*/g, "rated ")
+    .replace(/\s+·\s+/g, ", ")
     .replace(/₹\s*([\d,]+)/g, (_m, n: string) => `${n.replace(/,/g, "")} rupees`)
     .replace(/(\d)\s*×\s*/g, "$1 ")
     .replace(/\s+/g, " ")
@@ -154,7 +156,7 @@ export function faithful(script: string, reply: string, dishes: readonly string[
   const wrote = toLatin(reply).replace(/(\d),(?=\d)/g, "$1");
   // "two" counts as 2; "one" and "do" are left out because they are ordinary words too ("this one", "kar do")
   const WORDS: Record<string, string> = { two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10", teen: "3", chaar: "4", paanch: "5" };
-  const listed = (wrote.match(/^\s*\d+[.)]/gm) ?? []).length; // "three options" is a fair way to introduce a list of three
+  const listed = (wrote.match(/^\s*(?:\d+[.)]|[-*•]\s)/gm) ?? []).length; // "three options" is a fair way to introduce a list of three
   const nums = (s: string): string[] => (spokenNumbers(s.toLowerCase()).match(/\d+|[a-z]+/g) ?? []).map((w) => WORDS[w] ?? w).filter((w) => /^\d+$/.test(w) && w !== String(listed));
   const written = new Set(nums(wrote));
   if (nums(said).some((n) => !written.has(n))) return false;

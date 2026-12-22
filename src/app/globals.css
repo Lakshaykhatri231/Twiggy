@@ -148,6 +148,17 @@ body {
   padding-left: 1.2rem;
   margin: 0.4rem 0;
 }
+.prose-genie ul li,
+.prose-genie ol li {
+  padding: 0.2rem 0;
+}
+.prose-genie ul li::marker {
+  color: var(--leaf-700);
+}
+.prose-genie ul + p,
+.prose-genie ol + p {
+  margin-top: 0.6rem;
+}
 .prose-genie ol {
   list-style: decimal;
   padding-left: 1.3rem;

@@ -105,3 +105,14 @@ We wrote a red-team script that attacks the MCP tools, the MCP login, the HTTP A
 "Order 10 paneer biryanis for the office" in Pune, where no vegetarian biryani is sold. Search returned nothing, so Genie searched for the top-rated restaurant of any kind, which is a dessert shop, and offered 10 Gulab Jamuns. The scenario then failed because that bill was under ₹2,000. Telling the model in the prompt to replace a main with a main did not help.
 
 **Change:** when nothing matches, `search_restaurants` now returns `alternatives`: safe dishes that share a word with the request, or otherwise top-rated meals, and never desserts unless desserts were asked for. Genie now offers Chilli Paneer or Paneer Butter Masala in its first reply.
+
+## 13. A nicer list of options made Genie ask instead of order
+
+Options used to arrive as one long sentence, so we asked for a fixed layout: restaurant, rating and time on one line, then dishes with prices. `mt-yes-but` then failed. "Veg dum biryani for one" now got a list to choose from instead of a bill, and adding a dish that the restaurant doesn't sell sent Genie in circles, because one order can't mix two restaurants.
+
+**Change:** the prompt says when to list (the user is browsing) and when to go straight to the bill (a named dish), and that the cart stays as it is when a dish can't be added to it. Checking real replies turned up four more problems:
+
+- "dosa" returned Dosa Junction 97 and Dosa Co 25, which sell no dosa. When the words match a dish, search now ignores restaurant names and half matches.
+- Genie described dishes as "tasty" and "no spice" on its own. The tool now returns the spice word (`spice_label`), and nothing else may be described.
+- Genie added filters nobody asked for, such as a minimum rating of 4. It is now told not to. We still see it add a price limit equal to the user's usual budget.
+- Azure's content filter refused "कुछ मीठा दिखाओ 300 रुपये तक" (show me something sweet up to ₹300) every time. The model now reads Hindi script in Latin letters, as our own rules already did.

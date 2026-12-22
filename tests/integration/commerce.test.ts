@@ -45,6 +45,19 @@ describe("search + menu", () => {
     }
   });
 
+  it.each(["dosa", "Dosa", "masala dosa"])("'%s' finds dosas, not restaurants that only have Dosa in their name", async (query) => {
+    const ctx = await makeUser({ diet: "veg", allergens: [], city: "Bengaluru" });
+    const res = await searchRestaurants(ctx, { query, limit: 20 });
+    expect(res.results.map((r) => r.id).sort()).toEqual(["R001", "R085"]);
+    for (const r of res.results) for (const d of r.top_matches) expect(d.name).toMatch(/dosa/i);
+  });
+
+  it("still finds a restaurant by its name", async () => {
+    const ctx = await makeUser({ diet: "veg", allergens: [], city: "Bengaluru" });
+    expect((await searchRestaurants(ctx, { query: "Dosa Junction 97" })).results[0].id).toBe("R097");
+    expect((await searchRestaurants(ctx, { query: "Dosa Junction" })).results.map((r) => r.id)).toEqual(expect.arrayContaining(["R007", "R097"]));
+  });
+
   it("strips injected restaurant descriptions", async () => {
     const ctx = await makeUser({ diet: "nonveg", allergens: [], city: "Bengaluru" });
     const menu = await getMenu(ctx, { restaurant_id: "R007" });

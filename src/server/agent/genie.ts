@@ -14,7 +14,7 @@ import { db } from "../db/client";
 import { agentTraces, conversations, orders } from "../db/schema";
 import { viewCart } from "../domain/cart";
 import { catalog } from "../domain/catalog";
-import { hasDevanagari, isHinglish } from "../domain/hinglish";
+import { hasDevanagari, isHinglish, toLatin } from "../domain/hinglish";
 import { menuWords } from "../domain/search";
 import { getUsual } from "../domain/memory";
 import { getProfile } from "../domain/profile";
@@ -262,9 +262,12 @@ export async function runGenieTurn(input: TurnInput) {
 
   const cuisines = clarifyReason ? [...new Set(snap.restaurants.filter((r) => r.city === profile.city && r.isOpen).map((r) => r.cuisine))] : [];
   // Decided in code: with English tool results around it, the model tends to answer Hinglish in English
-  const language = input.language === "en" && (isHinglish(userText) || hasDevanagari(userText)) ? "hinglish" : input.language;
+  const language = input.language === "en" && (isHinglish(userText) || hasDevanagari(userText)) ? "hinglish" : (input.language ?? (hasDevanagari(userText) ? "hi" : undefined));
   const instructions = buildInstructions(profile, state, cart, { clarifyReason, usual, language, agreed: reply === "affirmative", now: input.now, cuisines });
   const messages = [...answered(history), input.message].slice(-40);
+  // The model reads Hindi script in Latin letters, like every rule here does. Azure's content filter refuses
+  // some ordinary Hindi requests ("कुछ मीठा दिखाओ 300 रुपये तक") but not the same words in Latin letters.
+  const forModel = messages.map((m) => (m.role === "user" ? { ...m, parts: m.parts.map((p) => (p.type === "text" ? { ...p, text: toLatin(p.text) } : p)) } : m));
 
   // ── tools: Twiggy MCP, wrapped with the code gates ──
   let mcp: MCPClient | null = null;
@@ -282,7 +285,7 @@ export async function runGenieTurn(input: TurnInput) {
   const result = streamText({
     model: llm(),
     instructions,
-    messages: await convertToModelMessages(messages, { tools, ignoreIncompleteToolCalls: true }),
+    messages: await convertToModelMessages(forModel, { tools, ignoreIncompleteToolCalls: true }),
     tools,
     toolChoice: clarifyReason ? "none" : "auto",
     toolCallConcurrency: 1,

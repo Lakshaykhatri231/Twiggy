@@ -117,6 +117,11 @@ function restaurantNameTokens(r: RestaurantRow) {
   return new Set(tokens(`${r.name} ${r.id}`));
 }
 
+/** Said in words here, because the model kept turning the number into wrong ones ("no spice" for level 1). */
+function spiceLabel(level: number): string | null {
+  return level >= 4 ? "very spicy" : level >= 2 ? "medium spicy" : null;
+}
+
 function dishTokens(d: DishRow, r: RestaurantRow) {
   return new Set(tokens(`${d.name} ${r.cuisine}`));
 }
@@ -227,6 +232,12 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
   const dishGroups = meaningfulGroups(input.dish_query ?? "", snap);
   const cuisine = input.cuisine?.toLowerCase().trim();
 
+  // "dosa" asks for the dish, not for "Dosa Junction 97", which sells none. A number, or a word that no dish has, means a name.
+  const asksForDish =
+    qGroups.length > 0 &&
+    !/\d/.test(q) &&
+    snap.restaurants.some((r) => r.city === profile.city && (snap.dishesByRestaurant.get(r.id) ?? []).some((d) => scoreTokens(qGroups, dishTokens(d, r)) >= 0.99));
+
   let excludedForSafety = 0;
   const results = [];
   for (const r of snap.restaurants) {
@@ -252,7 +263,7 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
       return true;
     });
 
-    const nameScore = idMatch && Number(idMatch[1]) === Number(r.id.slice(1)) ? 1 : scoreTokens(qGroups, restaurantNameTokens(r));
+    const nameScore = asksForDish ? 0 : idMatch && Number(idMatch[1]) === Number(r.id.slice(1)) ? 1 : scoreTokens(qGroups, restaurantNameTokens(r));
     const dishScores = matching.map((d) => ({ d, s: qGroups.length ? scoreTokens(qGroups, dishTokens(d, r)) : 1 }));
     const bestDishScore = dishScores.reduce((m, x) => Math.max(m, x.s), 0);
     const relevance = qGroups.length ? Math.max(nameScore, bestDishScore) : 1;
@@ -260,7 +271,7 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
 
     // If the query names the restaurant, show it even if its dish filters leave it empty (so the agent can explain).
     const queryMatchesName = qGroups.length > 0 && nameScore >= 0.5;
-    const relevantDishes = (qGroups.length && !queryMatchesName ? dishScores.filter((x) => x.s >= 0.5) : dishScores)
+    const relevantDishes = (qGroups.length && !queryMatchesName ? dishScores.filter((x) => x.s >= (bestDishScore >= 0.99 ? 0.99 : 0.5)) : dishScores)
       .sort((a, b) => b.s - a.s || b.d.rating - a.d.rating)
       .map((x) => x.d);
     if (!relevantDishes.length && !queryMatchesName) continue;
@@ -279,7 +290,7 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
         name: d.name,
         price: d.price,
         veg_type: d.vegType,
-        spice_level: d.spiceLevel,
+        spice_level: d.spiceLevel, spice_label: spiceLabel(d.spiceLevel),
         rating: d.rating,
         eta_minutes: etaMinutes(d.prepMinutes, distanceKm),
       })),
@@ -287,10 +298,15 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
     });
   }
 
+  // "masala dosa": once an open place sells exactly that, half matches like Paneer Butter Masala only add noise.
+  if (asksForDish && results.some((r) => r.relevance >= 0.99 && r.accepting_orders)) {
+    results.splice(0, results.length, ...results.filter((r) => r.relevance >= 0.99));
+  }
+
   // Fuzzy fallback for restaurant names that don't exist exactly ("Spice House 7"):
   // surface the closest partial name matches (numbers weigh heavily) so the agent can ask.
   const looksLikeName = q.length > 0 && (/[A-Z]/.test(q) || /\d/.test(q));
-  if (looksLikeName && !results.some((r) => r.name_match >= 0.5)) {
+  if (looksLikeName && !asksForDish && !results.some((r) => r.name_match >= 0.5)) {
     const qNums = tokens(q).filter((t) => /^\d+$/.test(t));
     const have = new Set(results.map((r) => r.id));
     const partial = snap.restaurants
@@ -321,7 +337,7 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
         top_matches: matching
           .sort((a, b) => b.rating - a.rating)
           .slice(0, 3)
-          .map((d) => ({ dish_id: d.id, name: d.name, price: d.price, veg_type: d.vegType, spice_level: d.spiceLevel, rating: d.rating, eta_minutes: etaMinutes(d.prepMinutes, distanceKm) })),
+          .map((d) => ({ dish_id: d.id, name: d.name, price: d.price, veg_type: d.vegType, spice_level: d.spiceLevel, spice_label: spiceLabel(d.spiceLevel), rating: d.rating, eta_minutes: etaMinutes(d.prepMinutes, distanceKm) })),
         _sortPrice: matching.length ? Math.min(...matching.map((d) => d.price)) : Infinity,
       });
     }
@@ -434,7 +450,7 @@ export async function getMenu(ctx: Ctx, input: MenuInput) {
       price: d.price,
       veg_type: d.vegType,
       jain_friendly: d.jainFriendly,
-      spice_level: d.spiceLevel,
+      spice_level: d.spiceLevel, spice_label: spiceLabel(d.spiceLevel),
       allergens: d.allergens,
       prep_minutes: d.prepMinutes,
       eta_minutes: etaMinutes(d.prepMinutes, distanceKm),
