@@ -191,6 +191,7 @@ const FOOD_SIGNALS = new Set(
     "noodles rice curry thali chaat snack snacks breakfast lunch dinner brunch hungry khana bhook nashta meal food order eat " +
     "chinese indian south north healthy salad seafood street dal roti naan paratha sabzi kebab roll soup light heavy " +
     "usual hamesha same again repeat last time favourite favorite recommend suggest menu restaurant cart track cancel status " +
+    "weather rain rainy raining monsoon barish baarish mausam garmi sardi thand thandi winter summer " +
     "teekha tikha chatpata mithai meetha khichdi upma vada pav bhaji chole bhature manchurian schezwan biryani gulab jamun rasmalai " +
     "custard brownie chikki pulao roll wrap bowl"
   ).split(" "),

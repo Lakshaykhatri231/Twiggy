@@ -35,6 +35,19 @@ describe("suggestions by time and weather", () => {
     expect(morning.suggestions.map((d) => d.name)).not.toEqual(evening.suggestions.map((d) => d.name));
   });
 
+  it("uses the weather and meal the user named, without claiming it is so outside", async () => {
+    weather(25, 0, 2);
+    const ctx = await makeUser({ diet: "veg", allergens: [], city: "Hyderabad", budget: 500 });
+    const rainy = await getSuggestions({ ...ctx, now: at(9) }, 5, { weather: "rainy", meal: "snacks" });
+    expect(rainy.meal_slot).toBe("snacks");
+    expect(rainy.headline).toBe("Good for rainy weather, in Hyderabad (right now it's 25°C, partly cloudy)");
+    const blr = await makeUser({ diet: "veg", allergens: [], city: "Bengaluru", budget: 500 });
+    const top = await getSuggestions({ ...blr, now: at(9) }, 3, { weather: "rainy", meal: "snacks" });
+    expect(top.suggestions.some((d) => /Vada Pav|Pav Bhaji/.test(d.name))).toBe(true); // suits both the rain and the hour
+    const hot = await getSuggestions({ ...ctx, now: at(9) }, 5, { weather: "hot" });
+    expect(hot.suggestions.map((d) => d.name)).not.toEqual(rainy.suggestions.map((d) => d.name));
+  });
+
   it("gives Genie the rating and a spice word, and only safe dishes within budget", async () => {
     vi.stubGlobal("fetch", async () => new Response("", { status: 500 }));
     const s = await getSuggestions({ ...(await makeUser({ diet: "veg", allergens: ["peanut", "dairy"], city: "Bengaluru", budget: 300 })), now: at(16) });

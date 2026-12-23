@@ -166,3 +166,9 @@ The usual order never carries an old address: it holds only dishes and quantitie
 Genie wrote "Sorry for the confusion! Pehle Delhi ka restaurant tha cart mein, isliye…" but only the good news after it was spoken. The rewrite for speech is kept short, and in 4 of 6 runs it dropped the reason. Testing the fix showed two more: "Sweet Corner 85" became "85 rupees", and a bill waiting for a yes was once spoken as "I'm placing your order".
 
 **Change:** the problem and its reason are written separately and code puts them first (`src/server/agent/voice-problems.ts`). If the spoken version loses the apology, city, dish, allergen, amount or kind of reason, the written sentences are read instead. `faithful()` now also rejects a price that isn't one and an order said to be placed when it isn't.
+
+## 22. Our own "rainy evening" button got a question instead of food
+
+"What's good for a rainy evening?" on the welcome screen was answered with "which cuisine?", because no word in it counted as food. Suggestions also only knew the weather outside, not the weather the user named. Two ranking slips showed up while fixing it: a dish that fits both the weather and the time was ranked by its lower place, and a better restaurant rating counted against it.
+
+**Change:** weather words count as a food request, `get_suggestions` takes a named weather and meal (and never claims it is raining when it isn't), and both ranking slips are fixed.

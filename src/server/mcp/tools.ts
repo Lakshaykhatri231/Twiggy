@@ -14,7 +14,7 @@ import { isTwiggyError } from "../domain/errors";
 import { ApprovalNeeded, cancelOrder, orderHistory, placeOrder, previewOrder, trackOrder } from "../domain/orders";
 import { getProfile, presentProfile } from "../domain/profile";
 import { getMenu, knownAllergens, searchRestaurants, type Ctx } from "../domain/search";
-import { getSuggestions, getUsual, MEAL_SLOTS } from "../domain/memory";
+import { getSuggestions, getUsual, MEAL_SLOTS, NAMED_WEATHER } from "../domain/memory";
 import type { Constraints } from "../domain/guardrails";
 import { askPerson, canAskPerson, personApproved } from "./approval";
 
@@ -403,12 +403,16 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
     "get_suggestions",
     {
       title: "Suggestions for now",
-      description: "Food suggestions for the current time of day (IST) and live weather in the user's city, filtered to dishes safe for the user from restaurants accepting orders.",
-      inputSchema: z.object({ limit: z.number().int().min(1).max(10).optional() }),
+      description: "Food suggestions for the time of day (IST) and the weather: the live weather in the user's city, or the kind of weather the user names. Use it for \"what's good for a rainy evening?\" or \"suggest something for now\". Results are filtered to dishes safe for the user from restaurants accepting orders.",
+      inputSchema: z.object({
+        limit: z.number().int().min(1).max(10).optional(),
+        weather: z.enum(NAMED_WEATHER).optional().describe("Only when the user named the weather themselves (\"rainy evening\", \"garmi mein\"). Otherwise leave it out: Twiggy checks the live weather"),
+        meal: z.enum(MEAL_SLOTS).optional().describe("Only when the user named a meal or time of day; evening is \"snacks\". Otherwise leave it out: Twiggy checks the time"),
+      }),
       outputSchema: z.looseObject({ headline: z.string(), suggestions: z.array(z.looseObject({ dish_id: z.string(), name: z.string(), restaurant_id: z.string() })) }),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (args, ctx) => run(() => getSuggestions(resolve(ctx), args.limit), (d) => d.headline),
+    async (args, ctx) => run(() => getSuggestions(resolve(ctx), args.limit, { weather: args.weather, meal: args.meal }), (d) => d.headline),
   );
 }
 

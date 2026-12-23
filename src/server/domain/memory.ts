@@ -340,17 +340,24 @@ const COOL_DISHES = [
   "Chole Bhature",
 ];
 
-export async function getSuggestions(ctx: Ctx, limit = 5) {
+export const NAMED_WEATHER = ["rainy", "hot", "cold"] as const;
+
+/** `asked` is the weather or meal the user named ("a rainy evening"); without it, the weather outside and the time now decide. */
+export async function getSuggestions(ctx: Ctx, limit = 5, asked: { weather?: (typeof NAMED_WEATHER)[number]; meal?: MealSlot } = {}) {
   const now = ctx.now ?? new Date();
   const profile = await getProfile(ctx.userId);
   const snap = await catalog();
-  const slot = mealSlot(now);
+  const slot = asked.meal ?? mealSlot(now);
   const weather = await cityWeather(profile.city as City);
   const c = profileConstraints(profile);
 
   let theme = SLOT_DISHES[slot];
   let headline = `${slot[0].toUpperCase()}${slot.slice(1)} picks in ${profile.city}`;
-  if (weather?.raining) {
+  if (asked.weather) {
+    theme = [...{ rainy: RAIN_DISHES, hot: HOT_DISHES, cold: COOL_DISHES }[asked.weather], ...theme];
+    // never claims that it is raining when it isn't
+    headline = `Good for ${asked.weather} weather, in ${profile.city}${weather ? ` (right now it's ${weather.temperature_c}°C, ${weather.description})` : ""}`;
+  } else if (weather?.raining) {
     theme = [...RAIN_DISHES, ...theme];
     headline = `It's ${weather.description} in ${profile.city} (${weather.temperature_c}°C) — hot comfort food for ${slot}`;
   } else if (weather && weather.temperature_c >= 32) {
@@ -363,7 +370,8 @@ export async function getSuggestions(ctx: Ctx, limit = 5) {
     headline = `${headline} (${weather.temperature_c}°C, ${weather.description})`;
   }
 
-  const rank = new Map(theme.map((n, i) => [n, i]));
+  // a dish that suits both the weather and the time is listed twice: its first, better place counts
+  const rank = new Map([...new Set(theme)].map((n, i) => [n, i]));
   const candidates: { d: DishRow; score: number; eta: number }[] = [];
   // Pass 1 keeps to the theme; if nothing themed is available right now, pass 2 takes the best-rated safe dishes.
   for (const themedOnly of [true, false]) {
@@ -384,7 +392,7 @@ export async function getSuggestions(ctx: Ctx, limit = 5) {
           continue;
         candidates.push({
           d,
-          score: pos - d.rating * 2 + r.rating,
+          score: pos - d.rating * 2 - r.rating, // lowest first
           eta: etaMinutes(d.prepMinutes, km),
         });
       }

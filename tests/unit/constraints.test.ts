@@ -110,6 +110,10 @@ describe("asking for a past order", () => {
   });
 });
 
+it.each(["What’s good for a rainy evening?", "barish mein kya accha rahega", "बारिश में क्या अच्छा रहेगा", "something for this weather"])("'%s' needs no question first", (t) => {
+  expect(needsClarification(t, { hasHistory: false, cartEmpty: true, hasPastOrders: false })).toBeNull();
+});
+
 it("knows when the user named a meal", () => {
   for (const t of ["my usual breakfast", "raat wala usual", "रात वाला यूज़ुअल", "usual for tonight's dinner"]) expect(namesMeal(t), t).toBe(true);
   for (const t of ["order my usual", "hamesha wala", "my usual from Urban Junction", "repeat it"]) expect(namesMeal(t), t).toBe(false);
