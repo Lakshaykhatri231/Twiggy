@@ -81,8 +81,9 @@ function describe(name: string, input: Record<string, unknown>, r: ReturnType<ty
     case "get_usual":
       {
       const u = d.usual as { restaurant?: { name?: string } } | null;
-      if (d.scope !== "restaurant") return { text: "Looked up your overall usual" };
-      return { text: u?.restaurant?.name ? `Looked up your usual from ${u.restaurant.name}` : "No usual from there in your past orders" };
+      const meal = d.usual_meal ? ` ${d.usual_meal === "snacks" ? "snack" : d.usual_meal}` : "";
+      if (d.scope !== "restaurant") return { text: u || !meal ? `Looked up your ${meal ? `usual${meal}` : "overall usual"}` : `No regular${meal} order in your history yet` };
+      return { text: u?.restaurant?.name ? `Looked up your usual${meal} from ${u.restaurant.name}` : "No usual from there in your past orders" };
     }
     case "get_suggestions":
       return { text: "Checked what’s good right now" };

@@ -218,6 +218,10 @@ async function main() {
   const from = (hpl.data.restaurant as Json).name;
   const there = await call(helper, "get_usual", { restaurant: from });
   check("get_usual works for one restaurant", there.ok && ((there.data.usual as Json)?.restaurant as Json)?.name === from);
+  const most = await call(helper, "get_usual", { meal: "any" });
+  check("get_usual gives the overall usual on request", most.ok && most.data.scope === "overall" && most.data.usual !== null);
+  const early = await call(helper, "get_usual", { meal: "breakfast" });
+  check("one order is not a breakfast habit", early.ok && early.data.usual === null && Boolean(early.data.overall_usual));
   const nowhere = await call(helper, "get_usual", { restaurant: "Zebra Palace" });
   check("get_usual never offers another restaurant's usual", nowhere.ok && nowhere.data.usual === null);
   const sug = await call(helper, "get_suggestions", { limit: 3 });

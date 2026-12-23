@@ -1,11 +1,11 @@
 {
   "base_url": "http://localhost:3000",
-  "at": "2026-12-23T10:28:16.368Z",
-  "passed": 49,
-  "total": 49,
+  "at": "2026-12-23T10:48:03.677Z",
+  "passed": 51,
+  "total": 51,
   "latency_ms": {
-    "p50": 16,
-    "p95": 70
+    "p50": 7,
+    "p95": 13
   },
   "checks": [
     {
@@ -141,7 +141,7 @@
     {
       "name": "place_order succeeds with a fresh valid id",
       "pass": true,
-      "detail": "TWG-PAJ8DD3C"
+      "detail": "TWG-7PKSXGK5"
     },
     {
       "name": "delivery address is the profile address",
@@ -230,6 +230,16 @@
     },
     {
       "name": "get_usual works for one restaurant",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "get_usual gives the overall usual on request",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "one order is not a breakfast habit",
       "pass": true,
       "detail": ""
     },

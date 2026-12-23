@@ -148,3 +148,9 @@ Genie said burgers aren't sold, then listed Masala Dosa and Idli Sambar above Va
 Found by hand while checking the memory feature, not by the eval. `get_usual` took no restaurant, so someone whose favourite was Sweet Corner 85 was told "Your usual is Masala Dosa from Sweet Corner 85, not Urban Junction", although they had ordered from both.
 
 **Change:** `get_usual` takes a restaurant. Without one it returns the overall usual, from every past order; with one it uses only the orders from there. If they never ordered there it returns no usual, so another restaurant's can't be passed off as it, and if the name fits two places they ordered from, Genie asks. A dish counts as usual only if it is in at least half of those orders. Chat allergies and diet are applied to the answer too.
+
+## 19. "My usual" ignored the time of day, and "same as last time" was not understood
+
+Found by hand while testing memory. The first version let a single order at this hour outweigh the whole history; the next one counted everything, so a breakfast favourite was offered at dinner. "Same as last time" as a first message got "what would you like?" even with past orders, and "pichli baar wala" could return the usual instead of the last order.
+
+**Change:** `get_usual` goes from specific to general: a named restaurant, a named meal, the habit at this time of day (at least 3 orders from one place), then the overall usual, and it says which one it used. A named meal without a habit returns no usual, only the wider one to offer. The model sometimes filled in the meal from the clock, which would have ended in "no usual snack", so code drops a meal the user didn't mention. "Last time" uses the last order.

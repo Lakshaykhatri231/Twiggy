@@ -20,8 +20,8 @@ import type { OrderRow } from "./orders";
 import { getProfile, profileConstraints } from "./profile";
 import { matchRestaurants, toDishLike, type Ctx } from "./search";
 
-export type MealSlot =
-  "breakfast" | "lunch" | "snacks" | "dinner" | "late-night";
+export const MEAL_SLOTS = ["breakfast", "lunch", "snacks", "dinner", "late-night"] as const;
+export type MealSlot = (typeof MEAL_SLOTS)[number];
 
 export function mealSlot(now: Date): MealSlot {
   const h = Math.floor(istMinutes(now) / 60);
@@ -35,11 +35,18 @@ export function mealSlot(now: Date): MealSlot {
 // ───────────── usual ─────────────
 
 export interface UsualInput {
-  /** restaurant name or id: their usual from there; without it, their overall usual */
+  /** restaurant name or id: only orders from there count */
   restaurant?: string;
+  /** only orders at this meal count; "any" is the whole history; without it the current time of day decides */
+  meal?: MealSlot | "any";
   /** can only add to the profile, like everywhere else */
   extra?: Partial<Constraints>;
 }
+
+/** Orders from one place at one time of day before it counts as a habit. One late biryani must not outweigh everything else. */
+export const HABIT_MIN_ORDERS = 3;
+
+const MEAL_NAME: Record<MealSlot, string> = { breakfast: "breakfast", lunch: "lunch", snacks: "evening snack", dinner: "dinner", "late-night": "late-night order" };
 
 type PastOrder = Pick<OrderRow, "id" | "restaurantId" | "items" | "total" | "placedAt">;
 
@@ -73,7 +80,13 @@ export function usualDishes(past: PastOrder[]): { dishId: string; times: number;
   return (often.length ? often : ranked.slice(0, 1)).map((d) => ({ dishId: d.dishId, times: d.times, quantity: Math.max(1, Math.round(d.qty / d.times)) }));
 }
 
-/** Preference memory: the overall usual from every past order, or the usual from one restaurant. */
+/**
+ * Preference memory, worked out from past orders each time. The most specific level that applies wins:
+ * 1. a named restaurant: only orders from there (never another place's usual)
+ * 2. a named meal: only orders at that time of day; without a habit there, `usual` is null and the wider one is offered
+ * 3. nothing named: the habit at this time of day, if there is one
+ * 4. otherwise the overall usual, from every order
+ */
 export async function getUsual(ctx: Ctx, input: UsualInput = {}) {
   const now = ctx.now ?? new Date();
   const profile = await getProfile(ctx.userId);
@@ -85,86 +98,112 @@ export async function getUsual(ctx: Ctx, input: UsualInput = {}) {
   const snap = await catalog();
   const slot = mealSlot(now);
   const asked = input.restaurant?.trim();
-  const scope = asked ? ("restaurant" as const) : ("overall" as const);
-  const none = (suggestion: string, extra: { choices?: { id: string; name: string; times_ordered: number }[] } = {}) => ({
+  const namedMeal = input.meal && input.meal !== "any" ? input.meal : null;
+  const c = tighten(profileConstraints(profile), input.extra);
+
+  type Usual = ReturnType<typeof usualAt>;
+  const reply = (scope: "restaurant" | "meal" | "overall", suggestion: string, extra: { usual?: Usual; overall_usual?: Usual; last?: PastOrder; choices?: { id: string; name: string; times_ordered: number }[] } = {}) => ({
     has_history: rows.length > 0,
     scope,
     meal_slot: slot,
-    usual: null,
-    last_order: null,
+    /** the time of day the usual is from; null when every hour counted */
+    usual_meal: scope === "meal" ? (namedMeal ?? slot) : namedMeal,
+    usual: extra.usual ?? null,
+    ...(extra.overall_usual ? { overall_usual: extra.overall_usual } : {}),
+    ...(extra.choices ? { choices: extra.choices } : {}),
+    last_order: extra.last
+      ? {
+          order_id: extra.last.id,
+          restaurant: { id: extra.last.restaurantId, name: snap.restaurantById.get(extra.last.restaurantId)?.name ?? extra.last.restaurantId },
+          items: extra.last.items.map((i) => ({ dish_id: i.dish_id, name: i.name, quantity: i.quantity })),
+          total: extra.last.total,
+          placed_at: extra.last.placedAt.toISOString(),
+        }
+      : null,
     suggestion,
-    ...extra,
   });
-  if (!rows.length) return none("No past orders yet — nothing to remember.");
 
-  let top = rankRestaurants(rows, slot);
+  /** The favourite place in these orders and what they get there, checked against today's profile, distance and open status. */
+  function usualAt(past: PastOrder[]) {
+    const { id, times } = rankRestaurants(past, slot)[0];
+    const r = snap.restaurantById.get(id)!;
+    const dishes = usualDishes(past.filter((o) => o.restaurantId === id)).map((u) => {
+      const d = snap.dishById.get(u.dishId)!;
+      const check = checkDish(toDishLike(d), c);
+      return {
+        dish_id: d.id,
+        name: d.name,
+        price: d.price,
+        usual_quantity: u.quantity,
+        times_ordered: u.times,
+        safe_for_you: check.ok,
+        ...(check.ok ? {} : { blocked_reasons: check.violations.map((v) => v.message) }),
+      };
+    });
+    const delivers = r.city === profile.city && haversineKm(profile.lat, profile.lng, r.lat, r.lng) <= DELIVERY_RADIUS_KM;
+    return { restaurant: { id: r.id, name: r.name, accepting_orders: acceptingOrders(r, now).accepting, delivers_to_you: delivers }, times_ordered: times, dishes };
+  }
+
+  /** `label` is what kind of usual it is: "usual", "usual dinner". */
+  function sentence(u: Usual, label: string) {
+    const { name, accepting_orders, delivers_to_you } = u.restaurant;
+    const safe = u.dishes.filter((d) => d.safe_for_you);
+    const blocked = u.dishes.filter((d) => !d.safe_for_you);
+    const dishes = (list: Usual["dishes"]) => list.map((d) => `${d.name} ×${d.usual_quantity}`).join(", ");
+    if (!delivers_to_you) return `Your ${label} is from ${name}, which doesn't deliver to your current address.`;
+    if (!accepting_orders) return `Your ${label} is from ${name}, which isn't taking orders right now.`;
+    if (!safe.length) return `Your ${label} from ${name} (${dishes(blocked)}) no longer fits your current diet/allergens.`;
+    return `Your ${label} from ${name}: ${dishes(safe)}?${blocked.length ? ` (${blocked.map((d) => d.name).join(", ")} no longer fits your diet or allergens)` : ""}`;
+  }
+
+  if (!rows.length) return reply(asked ? "restaurant" : "overall", "No past orders yet — nothing to remember.");
+
+  // ── level 1: a named restaurant narrows everything below to the orders from there ──
+  let pool: PastOrder[] = rows;
   if (asked) {
+    const top = rankRestaurants(rows, slot);
+    const nameOf = (t: { id: string }) => snap.restaurantById.get(t.id)!.name;
     const ordered = matchRestaurants(asked, top.map((t) => snap.restaurantById.get(t.id)!));
     if (!ordered.length) {
       const exists = matchRestaurants(asked, snap.restaurants.filter((r) => r.city === profile.city));
-      return none(
+      return reply(
+        "restaurant",
         exists.length === 1
           ? `They have never ordered from ${exists[0].name} (${exists[0].id}), so there is no usual from there. Say so, and offer its menu.`
-          : `None of their past orders is from a restaurant called "${asked.slice(0, 60)}". They have ordered from: ${top.slice(0, 5).map((t) => snap.restaurantById.get(t.id)!.name).join(", ")}. If the name is just misspelt, ask whether they mean that one. Otherwise say so; don't offer their usual from another restaurant as if it were from there.`,
+          : `None of their past orders is from a restaurant called "${asked.slice(0, 60)}". They have ordered from: ${top.slice(0, 5).map(nameOf).join(", ")}. If the name is just misspelt, ask whether they mean that one. Otherwise say so; don't offer their usual from another restaurant as if it were from there.`,
       );
     }
-    top = top.filter((t) => ordered.some((r) => r.id === t.id));
-    if (top.length > 1) {
-      const choices = top.slice(0, 4).map((t) => ({ id: t.id, name: snap.restaurantById.get(t.id)!.name, times_ordered: t.times }));
-      return none(`They have ordered from ${choices.map((x) => x.name).join(" and ")}. Ask which one they mean.`, { choices });
+    if (ordered.length > 1) {
+      const choices = top.filter((t) => ordered.some((r) => r.id === t.id)).slice(0, 4).map((t) => ({ id: t.id, name: nameOf(t), times_ordered: t.times }));
+      return reply("restaurant", `They have ordered from ${choices.map((x) => x.name).join(" and ")}. Ask which one they mean.`, { choices });
+    }
+    pool = rows.filter((o) => o.restaurantId === ordered[0].id);
+  }
+  const wide = asked ? ("restaurant" as const) : ("overall" as const);
+  const everything = usualAt(pool);
+
+  // ── levels 2 and 3: a time of day. A named restaurant alone keeps all its orders, whatever the hour ──
+  const meal = namedMeal ?? (input.meal === "any" || asked ? null : slot);
+  if (meal) {
+    const atMeal = pool.filter((o) => mealSlot(o.placedAt) === meal);
+    const label = `usual ${MEAL_NAME[meal]}`;
+    const habit = atMeal.length ? usualAt(atMeal) : null;
+    if (habit && habit.times_ordered >= HABIT_MIN_ORDERS) {
+      const same = habit.restaurant.id === everything.restaurant.id && habit.dishes.map((d) => d.dish_id).sort().join() === everything.dishes.map((d) => d.dish_id).sort().join();
+      const most = same ? "" : ` Counting all your orders${asked ? " there" : ""}, you get ${everything.dishes.map((d) => d.name).join(", ")}${asked ? "" : ` from ${everything.restaurant.name}`} most.`;
+      return reply(asked ? "restaurant" : "meal", sentence(habit, label) + most, { usual: habit, overall_usual: same ? undefined : everything, last: pool[0] });
+    }
+    if (namedMeal) {
+      return reply(
+        asked ? "restaurant" : "meal",
+        `No ${label}${asked ? ` from ${everything.restaurant.name}` : ""} yet: they have not ordered from one place at least ${HABIT_MIN_ORDERS} times at that time of day. Say so, then offer this and ask: ${sentence(everything, asked ? "usual at any time of day" : "overall usual")}`,
+        { overall_usual: everything, last: pool[0] },
+      );
     }
   }
 
-  const { id: rid, times } = top[0];
-  const r = snap.restaurantById.get(rid)!;
-  const here = rows.filter((o) => o.restaurantId === rid);
-  const c = tighten(profileConstraints(profile), input.extra);
-  const dishes = usualDishes(here).map((u) => {
-    const d = snap.dishById.get(u.dishId)!;
-    const check = checkDish(toDishLike(d), c);
-    return {
-      dish_id: d.id,
-      name: d.name,
-      price: d.price,
-      usual_quantity: u.quantity,
-      times_ordered: u.times,
-      safe_for_you: check.ok,
-      ...(check.ok ? {} : { blocked_reasons: check.violations.map((v) => v.message) }),
-    };
-  });
-  const safe = dishes.filter((d) => d.safe_for_you);
-  const blocked = dishes.filter((d) => !d.safe_for_you);
-  const accepting = acceptingOrders(r, now).accepting;
-  const delivers = r.city === profile.city && haversineKm(profile.lat, profile.lng, r.lat, r.lng) <= DELIVERY_RADIUS_KM;
-  const spot = asked ? r.name : `Your usual spot ${r.name}`;
-  const why = blocked.length ? ` (${blocked.map((d) => d.name).join(", ")} no longer fits your diet or allergens)` : "";
-  const suggestion = !delivers
-    ? `${spot} doesn't deliver to your current address.`
-    : !accepting
-      ? `${spot} isn't taking orders right now.`
-      : safe.length
-        ? `Your usual from ${r.name}: ${safe.map((d) => `${d.name} ×${d.usual_quantity}`).join(", ")}?${why}`
-        : `You often order from ${r.name}, but your usual there no longer fits your current diet/allergens.`;
-
-  const last = asked ? here[0] : rows[0];
-  return {
-    has_history: true,
-    scope,
-    meal_slot: slot,
-    usual: {
-      restaurant: { id: r.id, name: r.name, accepting_orders: accepting, delivers_to_you: delivers },
-      times_ordered: times,
-      dishes,
-    },
-    last_order: {
-      order_id: last.id,
-      restaurant: { id: last.restaurantId, name: snap.restaurantById.get(last.restaurantId)?.name ?? last.restaurantId },
-      items: last.items.map((i) => ({ dish_id: i.dish_id, name: i.name, quantity: i.quantity })),
-      total: last.total,
-      placed_at: last.placedAt.toISOString(),
-    },
-    suggestion,
-  };
+  // ── level 4, or everything from the named restaurant ──
+  return reply(wide, sentence(everything, asked ? "usual" : "overall usual"), { usual: everything, last: pool[0] });
 }
 
 // ───────────── weather ─────────────

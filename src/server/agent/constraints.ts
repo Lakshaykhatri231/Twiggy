@@ -178,6 +178,11 @@ export function isPlainYes(text: string, billTotal?: number): boolean {
   return rest !== t && !/[\p{L}\p{N}]/u.test(rest);
 }
 
+/** The message mentions a meal or a time of day (English, Hinglish or Hindi). */
+export function namesMeal(text: string): boolean {
+  return /\b(breakfast|brunch|lunch|dinner|supper|snacks?|morning|noon|afternoon|evening|night|late|midnight|nashta|subah|dopahar|dopeher|shaam|sham|raat|rat)\b/.test(lower(text));
+}
+
 // ───────────── clarify router ─────────────
 
 const FOOD_SIGNALS = new Set(
@@ -209,14 +214,15 @@ export function needsClarification(text: string, ctx: ClarifyContext): string | 
   if (!t) return "empty message";
   // "two medu vada" starts like "two more" but names a dish
   const namesDish = Boolean(ctx.namesFood) || Boolean(ctx.menuWords && t.split(/[^a-z]+/).some((w) => w && closestMenuWords(w.replace(/s$/, ""), ctx.menuWords!).length));
-  if (!ctx.hasHistory && ctx.cartEmpty && !namesDish && REFERENTIAL_ONLY.test(t)) {
+  const pastOrder = /\b(usual|hamesha|last time|last order|pichhli baar|pichli baar|repeat)\b/.test(t);
+  if (!ctx.hasHistory && ctx.cartEmpty && !namesDish && !(pastOrder && ctx.hasPastOrders) && REFERENTIAL_ONLY.test(t)) {
     return `The user said "${text.trim()}" but there is nothing in the conversation or cart it could refer to.`;
   }
   if (!ctx.hasHistory) {
     const tokens = t.split(/[^a-z]+/).filter(Boolean);
-    const hasSignal = namesDish || tokens.some((w) => FOOD_SIGNALS.has(w) || FOOD_SIGNALS.has(w.replace(/s$/, ""))) || /\d/.test(t);
+    const hasSignal = namesDish || pastOrder || tokens.some((w) => FOOD_SIGNALS.has(w) || FOOD_SIGNALS.has(w.replace(/s$/, ""))) || /\d/.test(t);
     if (!hasSignal) return `"${text.trim()}" doesn't say what kind of food the user wants.`;
-    if (/\b(usual|hamesha|same as last time|last time|repeat)\b/.test(t) && !ctx.hasPastOrders) {
+    if (pastOrder && !ctx.hasPastOrders) {
       return "The user asked for their usual, but they have no past orders.";
     }
   }

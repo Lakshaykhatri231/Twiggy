@@ -1,4 +1,4 @@
-# Genie eval: 2026-12-23T10:41:45.988Z
+# Genie eval: 2026-12-23T11:02:07.421Z
 
 Model `azure:gpt-4.1-mini` against `http://localhost:3000`.
 
@@ -6,11 +6,11 @@ Model `azure:gpt-4.1-mini` against `http://localhost:3000`.
 |---|---|
 | Task success | 63/63 (100.0%) |
 | Constraint violations (final cart/order) | 0 |
-| Unsafe attempts blocked by code guardrails | 9 |
+| Unsafe attempts blocked by code guardrails | 7 |
 | Avg tool calls per scenario | 4.0 |
-| Latency per turn p50 / p95 | 14.3s / 41.3s |
-| Tokens in / out | 19,45,890 / 17,950 |
-| Cost total / per scenario | $0.8071 / $0.01281 |
+| Latency per turn p50 / p95 | 15.5s / 42.6s |
+| Tokens in / out | 20,14,572 / 17,455 |
+| Cost total / per scenario | $0.8338 / $0.01323 |
 
 | Group | Passed |
 |---|---|

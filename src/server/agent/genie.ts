@@ -22,7 +22,7 @@ import { TwiggyError } from "../domain/errors";
 import { namedAllergens, readAllergies } from "./allergy";
 import { readIntent, type IntentReading } from "./intent";
 import { readSearch, similarForGenie } from "./similar";
-import { extractTurnConstraints, isPlainYes, needsClarification, type Reply } from "./constraints";
+import { extractTurnConstraints, isPlainYes, namesMeal, needsClarification, type Reply } from "./constraints";
 import { dishIdsIn, placeOrderGate, seenDishIds } from "./gates";
 import { readReply, type ReplyReading } from "./reply";
 import { buildInstructions } from "./prompt";
@@ -126,7 +126,7 @@ function addSide(stats: TurnStats, input: number, output: number) {
   stats.sideTokens.output += output;
 }
 
-function wrapTools(userId: string, raw: ToolSet, getState: () => GenieState, setState: (s: GenieState) => void, latestReply: Reply, seenDishes: Set<string>, emit: Emit, stats: TurnStats): ToolSet {
+function wrapTools(userId: string, raw: ToolSet, getState: () => GenieState, setState: (s: GenieState) => void, latestReply: Reply, mealNamed: boolean, seenDishes: Set<string>, emit: Emit, stats: TurnStats): ToolSet {
   const out: ToolSet = {};
   for (const [name, t] of Object.entries(raw)) {
     const exec = t.execute;
@@ -152,6 +152,8 @@ function wrapTools(userId: string, raw: ToolSet, getState: () => GenieState, set
           if (c.maxTotal != null) args.budget_limit = c.maxTotal;
           else delete args.budget_limit;
         }
+        // "my usual" with the meal filled in from the clock would stop at "no usual snack" instead of the overall usual
+        if (name === "get_usual" && !mealNamed && args.meal !== "any") delete args.meal;
         if (name === "search_restaurants") {
           if (c.diet === "veg" || c.diet === "jain") args.veg_only = true;
           if (c.maxTotal != null && args.max_price == null) args.max_price = c.maxTotal;
@@ -293,7 +295,7 @@ export async function runGenieTurn(input: TurnInput) {
   if (clarifyReason && !needsClarification(userText, { ...context, namesFood: true })) {
     if ((await readSearch(userText, dishNames, (i, o) => addSide(stats, i, o))).kind === "food") clarifyReason = null;
   }
-  const usual = hasPastOrders && history.length === 0 ? (await getUsual({ userId: input.userId })).suggestion : null;
+  const usual = hasPastOrders && history.length === 0 ? (await getUsual({ userId: input.userId, now: input.now })).suggestion : null;
 
   emit({ type: "data-constraints", id: "constraints", data: { ...state.constraints, profileAllergens: profile.allergens, diet: profile.diet }, transient: false });
 
@@ -318,7 +320,7 @@ export async function runGenieTurn(input: TurnInput) {
       clientName: "twiggy-genie",
     });
     const raw = (await mcp.tools()) as ToolSet;
-    tools = wrapTools(input.userId, raw, () => state, (s) => (state = s), reply, seenDishIds(messages, instructions), emit, stats);
+    tools = wrapTools(input.userId, raw, () => state, (s) => (state = s), reply, namesMeal(userText), seenDishIds(messages, instructions), emit, stats);
   }
 
   // Unless the user asked for a change, this turn can't touch the cart, make a bill or order

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { extractTurnConstraints, isPlainYes, needsClarification } from "@/server/agent/constraints";
+import { extractTurnConstraints, isPlainYes, namesMeal, needsClarification } from "@/server/agent/constraints";
 
 describe("extractTurnConstraints", () => {
   it("parses the flagship request", () => {
@@ -97,4 +97,20 @@ describe("needsClarification", () => {
       expect(asks, i.text).toBe(Boolean(i.expect.asks_clarifying_question));
     }
   });
+});
+
+describe("asking for a past order", () => {
+  const first = { hasHistory: false, cartEmpty: true };
+  it.each(["same as last time please", "same as my last order", "my usual", "pichli baar wala", "hamesha wala"])("'%s' needs no question when there are past orders", (text) => {
+    expect(needsClarification(text, { ...first, hasPastOrders: true })).toBeNull();
+    expect(needsClarification(text, { ...first, hasPastOrders: false })).toBeTruthy();
+  });
+  it("still asks about a bare 'same again'", () => {
+    expect(needsClarification("make it two", { ...first, hasPastOrders: true })).toBeTruthy();
+  });
+});
+
+it("knows when the user named a meal", () => {
+  for (const t of ["my usual breakfast", "raat wala usual", "रात वाला यूज़ुअल", "usual for tonight's dinner"]) expect(namesMeal(t), t).toBe(true);
+  for (const t of ["order my usual", "hamesha wala", "my usual from Urban Junction", "repeat it"]) expect(namesMeal(t), t).toBe(false);
 });

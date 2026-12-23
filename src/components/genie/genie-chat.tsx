@@ -23,7 +23,7 @@ interface ProfileView {
 }
 
 interface Suggestions {
-  usual: { has_history: boolean; suggestion: string; usual: { restaurant: { name: string }; dishes: { name: string }[] } | null };
+  usual: { has_history: boolean; suggestion: string; scope: string; usual_meal: string | null; usual: { restaurant: { name: string }; dishes: { name: string }[] } | null };
   headline: string;
   meal_slot: string;
   suggestions: { dish_id: string; name: string; price: number; restaurant_name: string; eta_minutes: number }[];
@@ -408,6 +408,8 @@ function AssistantMessage({
   );
 }
 
+const MEAL_LABEL: Record<string, string> = { breakfast: "breakfast", lunch: "lunch", snacks: "evening snack", dinner: "dinner", "late-night": "late-night order" };
+
 function Welcome({ firstName, sugg, profile, onPick }: { firstName: string | null; sugg: Suggestions | null; profile: ProfileView; onPick: (t: string) => void }) {
   const usual = sugg?.usual?.usual;
   const starters = [
@@ -431,7 +433,7 @@ function Welcome({ firstName, sugg, profile, onPick }: { firstName: string | nul
           onClick={() => onPick("Order my usual")}
           className="mt-6 block w-full max-w-md rounded-2xl border border-leaf-700 bg-leaf-100 px-4 py-3 text-left hover:bg-leaf-200"
         >
-          <span className="block font-semibold">Your usual from {usual.restaurant.name}</span>
+          <span className="block font-semibold">{sugg?.usual.scope === "meal" ? `Your usual ${MEAL_LABEL[sugg.usual.usual_meal ?? ""] ?? "order"}` : "Your usual"} from {usual.restaurant.name}</span>
           <span className="block text-sm text-ink-soft">{usual.dishes.map((d) => d.name).join(", ")}</span>
         </button>
       )}

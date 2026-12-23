@@ -14,7 +14,7 @@ import { isTwiggyError } from "../domain/errors";
 import { ApprovalNeeded, cancelOrder, orderHistory, placeOrder, previewOrder, trackOrder } from "../domain/orders";
 import { getProfile, presentProfile } from "../domain/profile";
 import { getMenu, knownAllergens, searchRestaurants, type Ctx } from "../domain/search";
-import { getSuggestions, getUsual } from "../domain/memory";
+import { getSuggestions, getUsual, MEAL_SLOTS } from "../domain/memory";
 import type { Constraints } from "../domain/guardrails";
 import { askPerson, canAskPerson, personApproved } from "./approval";
 
@@ -386,16 +386,17 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
     {
       title: "User's usual order",
       description:
-        "Preference memory, from the user's own past orders. Without restaurant: their overall usual, from the restaurant they order from most. With restaurant: what they usually get from that one. Re-checked against current safety rules and open status. Use it when they ask for their usual or the same as last time; still preview and confirm before ordering.",
+        "Preference memory, from the user's own past orders. With nothing given: their habit at this time of day if they have one (3+ orders from one place), otherwise their overall usual. With restaurant: only what they get from there. With meal: only what they get at that meal. The answer says which one it is. Re-checked against current safety rules and open status. Use it when they ask for their usual or the same as last time; still preview and confirm before ordering.",
       inputSchema: z.object({
         restaurant: z.string().max(100).optional().describe("Restaurant the user named, by name or id (\"my usual from Dosa Junction\"). Leave out when they named none"),
+        meal: z.enum([...MEAL_SLOTS, "any"]).optional().describe("Only when the user named a meal or time of day (\"my usual breakfast\", \"raat wala usual\"). \"any\" when they ask for their overall usual or what they order most. Otherwise leave it out: Twiggy looks at the current time itself"),
         exclude_allergens: z.array(z.string().max(30)).max(10).optional().describe("Allergens the user mentioned in conversation (adds to profile allergens; can never remove them)"),
         stricter_diet: z.enum(["veg", "jain", "eggetarian"]).optional().describe("Diet the user asked for in conversation, if stricter than their profile"),
       }),
       outputSchema: z.looseObject({ has_history: z.boolean(), scope: z.string(), suggestion: z.string() }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async (args, ctx) => run(() => getUsual(resolve(ctx), { restaurant: args.restaurant, extra: extraConstraints(args.exclude_allergens, args.stricter_diet) }), (d) => d.suggestion),
+    async (args, ctx) => run(() => getUsual(resolve(ctx), { restaurant: args.restaurant, meal: args.meal, extra: extraConstraints(args.exclude_allergens, args.stricter_diet) }), (d) => d.suggestion),
   );
 
   server.registerTool(
