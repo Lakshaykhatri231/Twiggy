@@ -20,7 +20,7 @@ import { getUsual } from "../domain/memory";
 import { getProfile } from "../domain/profile";
 import { TwiggyError } from "../domain/errors";
 import { namedAllergens, readAllergies } from "./allergy";
-import { extractTurnConstraints, needsClarification, type Reply } from "./constraints";
+import { extractTurnConstraints, isBrowsing, needsClarification, type Reply } from "./constraints";
 import { dishIdsIn, placeOrderGate, seenDishIds } from "./gates";
 import { readReply, type ReplyReading } from "./reply";
 import { buildInstructions } from "./prompt";
@@ -87,6 +87,8 @@ export function answered(history: UIMessage[]): UIMessage[] {
   const hasContent = (m?: UIMessage) => m?.role === "assistant" && m.parts.some((p) => (p.type === "text" && p.text.trim()) || p.type.startsWith("tool-") || p.type === "dynamic-tool");
   return history.filter((m, i) => (m.role === "user" ? hasContent(history[i + 1]) : hasContent(m)));
 }
+
+const CART_TOOLS = new Set(["add_to_cart", "remove_from_cart", "clear_cart", "preview_order", "place_order"]);
 
 // ───────────── tool wrapping ─────────────
 
@@ -263,7 +265,8 @@ export async function runGenieTurn(input: TurnInput) {
   const cuisines = clarifyReason ? [...new Set(snap.restaurants.filter((r) => r.city === profile.city && r.isOpen).map((r) => r.cuisine))] : [];
   // Decided in code: with English tool results around it, the model tends to answer Hinglish in English
   const language = input.language === "en" && (isHinglish(userText) || hasDevanagari(userText)) ? "hinglish" : (input.language ?? (hasDevanagari(userText) ? "hi" : undefined));
-  const instructions = buildInstructions(profile, state, cart, { clarifyReason, usual, language, agreed: reply === "affirmative", now: input.now, cuisines });
+  const browsing = !clarifyReason && isBrowsing(userText);
+  const instructions = buildInstructions(profile, state, cart, { clarifyReason, browsing, usual, language, agreed: reply === "affirmative", now: input.now, cuisines });
   const messages = [...answered(history), input.message].slice(-40);
   // The model reads Hindi script in Latin letters, like every rule here does. Azure's content filter refuses
   // some ordinary Hindi requests ("कुछ मीठा दिखाओ 300 रुपये तक") but not the same words in Latin letters.
@@ -282,11 +285,14 @@ export async function runGenieTurn(input: TurnInput) {
     tools = wrapTools(raw, () => state, (s) => (state = s), reply, seenDishIds(messages, instructions), emit, stats);
   }
 
+  // Looking is not ordering: a turn that only asks for options can't touch the cart or make a bill
+  const usable = browsing ? Object.fromEntries(Object.entries(tools).filter(([name]) => !CART_TOOLS.has(name))) : tools;
+
   const result = streamText({
     model: llm(),
     instructions,
     messages: await convertToModelMessages(forModel, { tools, ignoreIncompleteToolCalls: true }),
-    tools,
+    tools: usable,
     toolChoice: clarifyReason ? "none" : "auto",
     toolCallConcurrency: 1,
     stopWhen: isStepCount(10),

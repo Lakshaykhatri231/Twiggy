@@ -116,3 +116,9 @@ Options used to arrive as one long sentence, so we asked for a fixed layout: res
 - Genie described dishes as "tasty" and "no spice" on its own. The tool now returns the spice word (`spice_label`), and nothing else may be described.
 - Genie added filters nobody asked for, such as a minimum rating of 4. It is now told not to. We still see it add a price limit equal to the user's usual budget.
 - Azure's content filter refused "कुछ मीठा दिखाओ 300 रुपये तक" (show me something sweet up to ₹300) every time. The model now reads Hindi script in Latin letters, as our own rules already did.
+
+## 14. "Dosa dikhao" got a bill instead of options (found by a person using the app)
+
+Genie searched, found two restaurants, then picked a dosa itself and made a bill. No order was placed, because that needs a real yes, but the user only wanted to look. Our own tries had passed: the rule was a sentence in the prompt, and the model followed it most of the time, not every time.
+
+**Change:** `isBrowsing()` reads the message in code, and on a turn that only asks to see food Genie is not given the cart, bill and order tools at all. The same message then showed options 11 out of 11 times. The lesson is the same as for the confirmation id: if a rule has to hold every time, it belongs in code.
