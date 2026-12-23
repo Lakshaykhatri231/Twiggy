@@ -1,36 +1,122 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Twiggy Genie
 
-## Getting Started
+Order food by just saying it. **Genie** understands English, Hinglish and Hindi, typed or spoken, checks your diet and allergies on every dish, shows you the bill, and orders only after you say yes. Any other assistant that speaks MCP can order through the same server, under the same rules.
 
-First, run the development server:
+Built for India AI Open, Round 2 (AI Engineer, Build). How it works inside: [ARCHITECTURE.md](ARCHITECTURE.md). What went wrong and what we changed: [evals/FAILURES.md](evals/FAILURES.md).
+
+- **Live app:** _added after deployment_
+- **MCP server:** `<live app>/mcp` (Streamable HTTP, bearer token or OAuth 2.1)
+
+## Try it
+
+**Get a test token** (creates a fresh user each time):
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+curl -s -X POST http://localhost:3000/api/eval/token \
+  -H 'Content-Type: application/json' \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+# {"token":"twg_eval_…", …}
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+`diet` is `veg`, `jain`, `eggetarian` or `nonveg`. The token works for 7 days as the bearer token of `/mcp`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+**Test logins** (all in Pune, password `twiggy-friend`; created by `npm run db:friends`):
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Email | Diet | Allergy |
+|---|---|---|
+| rohan@twiggy.example | Non-veg | none |
+| meera@twiggy.example | Jain | none |
+| kabir@twiggy.example | Non-veg | peanut |
+| priya@twiggy.example | Eggetarian | dairy |
 
-## Learn More
+**Things to say to Genie**
+- "something spicy under 300 in 30 minutes, no peanuts", then "make it two", then "haan kar do"
+- "मुझे कुछ मीठा चाहिए" or, with the mic, "ek masala dosa mangwa do"
+- "what's my usual?" after a few orders
 
-To learn more about Next.js, take a look at the following resources:
+**Connect your own assistant:** the app's `/connect` page has copy-paste setup. For MCP Inspector:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+npx @modelcontextprotocol/inspector --transport http \
+  --server-url http://localhost:3000/mcp --header "Authorization: Bearer <token>"
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Run it yourself
 
-## Deploy on Vercel
+You need Node 22 or newer, Postgres, and a key for either Azure OpenAI or Google Gemini.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```bash
+npm install
+cp .env.example .env         # fill in DATABASE_URL and one LLM key
+createdb twiggy
+npm run db:setup             # tables, 120 restaurants, 3,000 dishes
+npm run db:friends           # optional: the test logins above
+npm run dev                  # http://localhost:3000
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+[`.env.example`](.env.example) explains every setting. Without a speech key, voice falls back to the browser's own.
+
+**Tests:** `createdb twiggy_test`, then `npm test`. To use another database, set `TEST_DATABASE_URL`.
+
+## Feature status
+
+| | Feature | Status |
+|---|---|---|
+| M1 | Sign up, log in, profile (address, diet, allergens, budget), per-user carts and orders | Done |
+| M2 | Search with filters, menus, carts, order lifecycle, closed restaurants blocked | Done |
+| M3 | MCP server: typed inputs and outputs, per-user tokens and OAuth 2.1, confirmation ids | Done; used from Claude Code |
+| M4 | Genie: multi-turn changes, one clarifying question, preview and yes before ordering | Done |
+| M5 | Guardrails in code: allergens, diet, ask again above ₹2,000, injected restaurant text | Done |
+| M6 | Evals: all 40 sample intents and 23 more scenarios | Done, results below |
+| G1 | Streaming replies with a readable tool trace | Done |
+| G2 | Memory of past orders ("my usual", by restaurant and by time of day) | Done |
+| G3 | Live order tracking in the chat (SSE) | Done |
+| Bonus | Voice in and out | Done |
+| Bonus | Hinglish and Hindi | Done |
+| Bonus | Group orders by shared link | Done |
+| Bonus | Suggestions by time of day and weather | Done |
+
+**MCP tools:** `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`, and also `remove_from_cart`, `clear_cart`, `get_profile`, `get_order_history`, `get_usual`, `get_suggestions`.
+
+**One difference between tokens, said openly:** when an app can show forms, `place_order` also asks the person directly before ordering. Tokens from `/api/eval/token` never get that form, because nobody is there to click it. Every other rule, including the confirmation id, is the same for both.
+
+## Eval results
+
+Full run on 23 December 2026: 63 scenarios from first message to order, 175 turns, `gpt-4.1-mini`, on a laptop. Each one starts with a fresh user.
+
+| Metric | Result |
+|---|---|
+| Task success | **63 of 63** |
+| Constraint violations (diet, allergen, budget, order without a yes) | **0** |
+| Unsafe steps the code stopped | 8 |
+| Average tool calls per scenario | 4.0 |
+| Time per reply, median and 95th percentile | 6.3 s, 16.0 s |
+| Cost per scenario, and for the whole run | $0.014, $0.86 |
+
+| Group | Passed |
+|---|---|
+| All 40 sample intents from the dataset | 40/40 |
+| Injected menu text, closed restaurants, skipped confirmations | 13/13 |
+| Multi-turn changes, swaps, cancelling, tracking | 6/6 |
+| Hinglish and Hindi | 4/4 |
+
+Run them yourself (add `--base-url https://…` to test a deployed site):
+
+```bash
+npm run eval                 # every scenario with the real model, about $0.90
+npm run eval:mcp             # MCP contract, no model cost
+npm run eval:redteam         # attacks on MCP, login and Genie, about $0.30
+```
+
+Success is judged from the real cart and order in the database, not from what Genie says. Every full run is kept in [`evals/results/`](evals/results), including the bad ones: the first Azure run passed 24 of 61. Genie was improved using these same scenarios, so read the score as "no known failures", not as a promise about every new sentence.
+
+## AI usage log
+
+| Where | Tool | Used for |
+|---|---|---|
+| Building | Claude Code (Claude Opus) | Wrote most of the code, tests, evals and docs, following directions from the author |
+| In the app | Azure OpenAI `gpt-4.1-mini` | Genie's conversation and the small labelling calls |
+| In the app | Google Gemini | Speech to text, backup voice, optional alternative model |
+| In the app | Azure Speech | Genie's voice |
+
+The author chose the features, the trade-offs, the model and the voice, and tested the app by hand. Several fixes came from that testing, not from the evals: "karo karo" not counting as a yes, options asked for but an order placed instead, and a dessert place offered for "biryani". `evals/FAILURES.md` marks who or what found each one. Commits written with AI help carry a `Co-Authored-By` line.
