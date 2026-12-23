@@ -1,11 +1,11 @@
 {
-  "base_url": "http://localhost:3000",
-  "at": "2026-12-23T12:38:44.367Z",
+  "base_url": "https://twiggy-genie-six-blush.vercel.app",
+  "at": "2026-12-23T17:46:52.542Z",
   "passed": 51,
   "total": 51,
   "latency_ms": {
-    "p50": 7,
-    "p95": 18
+    "p50": 145,
+    "p95": 221
   },
   "checks": [
     {
@@ -141,7 +141,7 @@
     {
       "name": "place_order succeeds with a fresh valid id",
       "pass": true,
-      "detail": "TWG-DFN7H9YL"
+      "detail": "TWG-CYE3LKSN"
     },
     {
       "name": "delivery address is the profile address",

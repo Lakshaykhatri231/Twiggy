@@ -5,7 +5,7 @@ import { TwiggyError } from "@/server/domain/errors";
 import { withUser } from "@/server/http/route";
 
 /** Longer than a turn may run (maxDuration of /api/chat), so a turn that died does not look busy forever. */
-const PENDING_MS = 75_000;
+const PENDING_MS = 135_000;
 
 export const GET = withUser<{ id: string }>(async ({ userId, params }) => {
   const [c] = await db

@@ -4,15 +4,15 @@ Order food by just saying it. **Genie** understands English, Hinglish and Hindi,
 
 Built for India AI Open, Round 2 (AI Engineer, Build). How it works inside: [ARCHITECTURE.md](ARCHITECTURE.md). What went wrong and what we changed: [evals/FAILURES.md](evals/FAILURES.md).
 
-- **Live app:** _added after deployment_
-- **MCP server:** `<live app>/mcp` (Streamable HTTP, bearer token or OAuth 2.1)
+- **Live app:** https://twiggy-genie-six-blush.vercel.app
+- **MCP server:** `https://twiggy-genie-six-blush.vercel.app/mcp` (Streamable HTTP, bearer token or OAuth 2.1)
 
 ## Try it
 
 **Get a test token** (creates a fresh user each time):
 
 ```bash
-curl -s -X POST http://localhost:3000/api/eval/token \
+curl -s -X POST https://twiggy-genie-six-blush.vercel.app/api/eval/token \
   -H 'Content-Type: application/json' \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 # {"token":"twg_eval_…", …}
@@ -38,7 +38,7 @@ curl -s -X POST http://localhost:3000/api/eval/token \
 
 ```bash
 npx @modelcontextprotocol/inspector --transport http \
-  --server-url http://localhost:3000/mcp --header "Authorization: Bearer <token>"
+  --server-url https://twiggy-genie-six-blush.vercel.app/mcp --header "Authorization: Bearer <token>"
 ```
 
 ## Run it yourself

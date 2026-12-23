@@ -135,7 +135,7 @@ export default async function Home() {
           ))}
         </ul>
         <p className="mt-12 max-w-2xl text-lg leading-relaxed text-ink-soft">
-          Already use Claude, Cursor or another assistant that speaks MCP? <Link href="/connect" className="font-semibold text-ink underline">Connect Twiggy to it</Link> and order from there, under the same rules.
+          Already use Claude, Cursor or another assistant that speaks MCP? <Link href="/connect" className="font-semibold text-ink underline">Connect Twiggy to it</Link> and order from there, under the same rules. Curious how often Genie gets it right? <Link href="/evals" className="font-semibold text-ink underline">See every test chat</Link>.
         </p>
       </section>
     </main>
