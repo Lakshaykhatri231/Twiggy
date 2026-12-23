@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readAnswer } from "@/server/agent/similar";
+import { combine, readAnswer } from "@/server/agent/similar";
 
 const MENU = ["Veg Hakka Noodles", "Chicken Kathi Roll", "Masala Dosa", "Rasmalai"];
 const food = (...lines: string[]) => readAnswer(["WANTS: something", "KIND: FOOD", ...lines].join("\n"), MENU);
@@ -13,5 +13,23 @@ describe("similar dishes for a search without an exact match", () => {
   it("knows a vague search and a brand", () => {
     expect(readAnswer("WANTS: -\nKIND: VAGUE", MENU)).toEqual({ kind: "general" });
     expect(readAnswer("WANTS: -\nKIND: BRAND", MENU)).toEqual({ kind: "name" });
+  });
+});
+
+describe("what a person is shown", () => {
+  const unsafe = new Map([["Vada Pav", "contains peanut"]]);
+  it("never suggests an unsafe dish, and says why it is hidden", () => {
+    const r = combine({ kind: "food", same: [], close: ["Vada Pav", "Pav Bhaji"] }, { kind: "food", same: [], close: ["Pav Bhaji", "Vada Pav"] }, new Set(["Pav Bhaji"]), unsafe);
+    expect(r).toEqual({ kind: "food", same: [], close: ["Pav Bhaji"], sold: false, hidden: [{ name: "Vada Pav", why: "contains peanut" }] });
+  });
+  it("knows a dish we sell but can't offer them", () => {
+    const r = combine({ kind: "food", same: ["Vada Pav"], close: [] }, { kind: "food", same: [], close: [] }, new Set(["Pav Bhaji"]), unsafe);
+    expect(r).toMatchObject({ same: [], close: [], sold: true, hidden: [{ name: "Vada Pav" }] });
+  });
+  it("says failed only when both checks failed", () => {
+    const ok = { kind: "food" as const, same: [], close: ["Pav Bhaji"] };
+    expect(combine({ kind: "failed" }, { kind: "failed" }, new Set(["Pav Bhaji"]), unsafe).kind).toBe("failed");
+    expect(combine({ kind: "failed" }, ok, new Set(["Pav Bhaji"]), unsafe).close).toEqual(["Pav Bhaji"]);
+    expect(combine(ok, { kind: "failed" }, new Set(["Pav Bhaji"]), unsafe).close).toEqual(["Pav Bhaji"]);
   });
 });

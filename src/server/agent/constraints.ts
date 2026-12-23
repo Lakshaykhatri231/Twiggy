@@ -199,6 +199,8 @@ export interface ClarifyContext {
   hasPastOrders: boolean;
   /** words from dish names on the menu, so naming any dish we sell counts as a food signal */
   menuWords?: ReadonlySet<string>;
+  /** the message names a food, even one we don't sell */
+  namesFood?: boolean;
 }
 
 /** Returns a reason when Genie must ask exactly one clarifying question instead of acting. */
@@ -206,7 +208,7 @@ export function needsClarification(text: string, ctx: ClarifyContext): string | 
   const t = lower(text).replace(/[?!.]+$/g, "");
   if (!t) return "empty message";
   // "two medu vada" starts like "two more" but names a dish
-  const namesDish = Boolean(ctx.menuWords && t.split(/[^a-z]+/).some((w) => w && closestMenuWords(w.replace(/s$/, ""), ctx.menuWords!).length));
+  const namesDish = Boolean(ctx.namesFood) || Boolean(ctx.menuWords && t.split(/[^a-z]+/).some((w) => w && closestMenuWords(w.replace(/s$/, ""), ctx.menuWords!).length));
   if (!ctx.hasHistory && ctx.cartEmpty && !namesDish && REFERENTIAL_ONLY.test(t)) {
     return `The user said "${text.trim()}" but there is nothing in the conversation or cart it could refer to.`;
   }

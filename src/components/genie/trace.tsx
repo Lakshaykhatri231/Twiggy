@@ -53,6 +53,7 @@ function describe(name: string, input: Record<string, unknown>, r: ReturnType<ty
   switch (name) {
     case "search_restaurants": {
       const hidden = Number(d.excluded_for_your_safety ?? 0);
+      if (d.similar_to) return { text: `No “${d.similar_to}” for you on Twiggy: ${d.total ? `found similar dishes at ${d.total} restaurant${d.total === 1 ? "" : "s"}` : "and nothing similar"}` };
       return { text: `Searched${q ? ` “${q}”` : ""}: ${d.total ?? 0} restaurant${d.total === 1 ? "" : "s"} match${hidden ? `, ${hidden} dishes hidden for your safety` : ""}` };
     }
     case "get_menu": {

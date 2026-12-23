@@ -1,7 +1,7 @@
 import { catalog, presentRestaurantBase, acceptingOrders, type DishRow, type RestaurantRow } from "./catalog";
 import { allergenWarnings, checkDish, dietLabel, matchesPreferences, tighten, DELIVERY_RADIUS_KM, type Constraints, type DishLike } from "./guardrails";
 import { etaMinutes, haversineKm, roundKm } from "./eta";
-import { normalizeAllergens, TRACKED_ALLERGENS, UNTRACKED_ALLERGENS, type Allergen } from "./allergens";
+import { normalizeAllergens, prettyAllergen, TRACKED_ALLERGENS, UNTRACKED_ALLERGENS, type Allergen } from "./allergens";
 import { getProfile, profileConstraints, type Profile } from "./profile";
 import { TwiggyError } from "./errors";
 import { normalizeCity } from "./cities";
@@ -150,12 +150,42 @@ function unsafeNamedDishes(said: Set<string>, city: string, snap: Awaited<Return
   return [...byName].flatMap(([name, why]) => (why ? [`Every ${name} in ${city} is unsafe for this user (${why}). Tell them that reason plainly, not budget or availability, then offer a safe alternative.`] : []));
 }
 
+/**
+ * Which dishes (names without the size) this person could order now under these filters, and why the others that are
+ * sold in their city are not safe for them.
+ */
+export async function dishesFor(ctx: Ctx, input: SearchInput): Promise<{ all: string[]; allowed: string[]; unsafe: Map<string, string> }> {
+  const [profile, snap] = await Promise.all([getProfile(ctx.userId), catalog()]);
+  const c = requestConstraints(profile, input);
+  const cuisine = input.cuisine?.toLowerCase().trim().replace(/s$/, "");
+  const allowed = new Set<string>();
+  const safe = new Set<string>();
+  const unsafe = new Map<string, string>();
+  for (const r of snap.restaurants) {
+    const km = haversineKm(profile.lat, profile.lng, r.lat, r.lng);
+    if (r.city !== profile.city || km > DELIVERY_RADIUS_KM) continue;
+    const fits = acceptingOrders(r, ctx.now ?? new Date()).accepting && (!cuisine || r.cuisine.toLowerCase().includes(cuisine)) && (input.min_rating == null || r.rating >= input.min_rating);
+    for (const d of snap.dishesByRestaurant.get(r.id) ?? []) {
+      const name = d.name.split(" (")[0];
+      const check = checkDish(toDishLike(d), c);
+      if (!check.ok) {
+        unsafe.set(name, [...new Set(check.violations.map((v) => (v.allergen ? `contains ${prettyAllergen(v.allergen)}` : c.diet === "jain" && d.vegType === "veg" ? "not Jain-friendly" : d.vegType === "egg" ? "contains egg" : "not vegetarian")))].join(", "));
+        continue;
+      }
+      safe.add(name);
+      if (fits && matchesPreferences(toDishLike(d), c) && (c.maxEtaMinutes == null || etaMinutes(d.prepMinutes, km) <= c.maxEtaMinutes)) allowed.add(name);
+    }
+  }
+  for (const n of safe) unsafe.delete(n);
+  return { all: [...new Set(snap.dishes.map((d) => d.name.split(" (")[0]))], allowed: [...allowed], unsafe };
+}
+
 // ───────────── search_restaurants ─────────────
 
 export interface SearchInput {
   query?: string;
   dish_query?: string;
-  /** Only these dishes, by menu name without the size. Set by our own code, not by tool callers. */
+  /** Only these dishes, best first, by menu name without the size. Set by our own code, not by tool callers. */
   dish_names?: string[];
   cuisine?: string;
   city?: string;
@@ -242,7 +272,7 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
 
   const unmatched = unmatchedWords(`${q} ${input.dish_query ?? ""}`, snap);
   const wordsMatched = qGroups.length > 0 || dishGroups.length > 0 || Boolean(idMatch) || desc.minSpice != null || desc.maxSpice != null;
-  const wanted = input.dish_names && new Set(input.dish_names);
+  const wanted = input.dish_names && new Map(input.dish_names.map((n, i) => [n, 1 - i * 0.05]));
 
   // "dosa" asks for the dish, not for "Dosa Junction 97", which sells none. A number, or a word that no dish has, means a name.
   const asksForDish =
@@ -277,9 +307,9 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
     });
 
     const nameScore = asksForDish ? 0 : idMatch && Number(idMatch[1]) === Number(r.id.slice(1)) ? 1 : scoreTokens(qGroups, restaurantNameTokens(r));
-    const dishScores = matching.map((d) => ({ d, s: qGroups.length ? scoreTokens(qGroups, dishTokens(d, r)) : 1 }));
+    const dishScores = matching.map((d) => ({ d, s: wanted ? (wanted.get(d.name.split(" (")[0]) ?? 0) : qGroups.length ? scoreTokens(qGroups, dishTokens(d, r)) : 1 }));
     const bestDishScore = dishScores.reduce((m, x) => Math.max(m, x.s), 0);
-    const relevance = qGroups.length ? Math.max(nameScore, bestDishScore) : 1;
+    const relevance = wanted ? bestDishScore : qGroups.length ? Math.max(nameScore, bestDishScore) : 1;
     if (qGroups.length && relevance < 0.5) continue;
 
     // If the query names the restaurant, show it even if its dish filters leave it empty (so the agent can explain).
@@ -287,6 +317,11 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
     const relevantDishes = (qGroups.length && !queryMatchesName ? dishScores.filter((x) => x.s >= (bestDishScore >= 0.99 ? 0.99 : 0.5)) : dishScores)
       .sort((a, b) => b.s - a.s || b.d.rating - a.d.rating)
       .map((x) => x.d);
+    if (wanted) {
+      // one of each dish before a second size of the same one
+      const first = new Map(relevantDishes.map((d) => [d.name.split(" (")[0], d]).reverse() as [string, DishRow][]);
+      relevantDishes.sort((a, b) => Number([...first.values()].includes(b)) - Number([...first.values()].includes(a)));
+    }
     if (!relevantDishes.length && !queryMatchesName) continue;
 
     const etas = relevantDishes.map((d) => etaMinutes(d.prepMinutes, distanceKm));

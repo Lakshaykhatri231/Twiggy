@@ -15,7 +15,7 @@ export default async function RestaurantsPage({ searchParams }: PageProps<"/rest
   const sp = await searchParams;
   const filters = readFilters((k) => (typeof sp[k] === "string" ? sp[k] : undefined));
   const sort = filters.sort ?? (filters.query ? "relevance" : "eta");
-  const [profile, { match, found: res }] = await Promise.all([getProfile(s.userId), searchForPage({ userId: s.userId }, { ...filters, sort, limit: 20 })]);
+  const [profile, { match, found: res, hidden }] = await Promise.all([getProfile(s.userId), searchForPage({ userId: s.userId }, { ...filters, sort, limit: 20 })]);
   const filtered = !!(filters.cuisine || filters.veg_only || filters.max_price || filters.min_rating || filters.max_eta_minutes);
   // Search keeps a restaurant the user named even when the filters leave no dish in it (Genie explains why). A list shouldn't.
   const shown = filtered ? res.results.filter((r) => r.top_matches.length) : res.results;
@@ -37,7 +37,7 @@ export default async function RestaurantsPage({ searchParams }: PageProps<"/rest
           ))}
         </>
       ) : (
-        <SearchMessage query={filters.query} match={match} dishes={[...new Set(shown.flatMap((r) => r.top_matches.map((d) => d.name.split(" (")[0])))]} />
+        <SearchMessage query={filters.query} match={match} hidden={hidden} dishes={[...new Set(shown.flatMap((r) => r.top_matches.map((d) => d.name.split(" (")[0])))]} />
       )}
 
       <ul className="mt-6 grid gap-6 md:grid-cols-2">
@@ -97,10 +97,12 @@ export default async function RestaurantsPage({ searchParams }: PageProps<"/rest
 }
 
 /** Said plainly when the search has no exact match, so similar food never passes for what was asked. */
-function SearchMessage({ query, match, dishes }: { query?: string; match: PageSearch["match"]; dishes: string[] }) {
+function SearchMessage({ query, match, hidden, dishes }: { query?: string; match: PageSearch["match"]; hidden: PageSearch["hidden"]; dishes: string[] }) {
   const title = !query
     ? "No restaurant fits these filters."
-    : match === "unavailable" || match === "exact"
+    : match === "unchecked"
+      ? `We couldn’t check for “${query}” just now. Please search again.`
+      : match === "unavailable" || match === "exact"
       ? `Nothing for “${query}” fits your diet, allergies, area and filters right now.`
       : dishes.length
         ? `We don’t have “${query}” yet.`
@@ -118,6 +120,7 @@ function SearchMessage({ query, match, dishes }: { query?: string; match: PageSe
           <Link href="/genie" className="underline">Ask Genie for ideas</Link>
         </p>
       )}
+      {hidden.length > 0 && <p className="mt-2 text-sm text-ink-soft">Hidden for your safety: {hidden.map((h) => `${h.name} (${h.why})`).join(", ")}.</p>}
     </div>
   );
 }

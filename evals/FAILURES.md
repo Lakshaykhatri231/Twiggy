@@ -136,3 +136,9 @@ The first full run with the intent reader gave 60/63, with no violations. In all
 "Pesto pizza" on the Restaurants page listed all 20 restaurants. Search dropped the words it didn't know, had nothing left to match, and treated that as no search at all. The MCP tool did the same, so an agent could take the list for matches.
 
 **Change:** `search_restaurants` now returns `unmatched_words` and a note saying the results are not what was asked for. On the page, a small model call grades the nearest dishes on our own menu as same, close or far (`src/server/agent/similar.ts`). Code keeps only real menu names graded same or close, then runs the usual diet, allergen and price checks. Pasta leads to noodles and a shawarma to a kathi roll, with a line saying we don't have the dish; sushi and "laptop" show nothing. The first two prompts asked the model to choose or say NONE, and it said NONE to almost everything; grading each dish worked.
+
+## 17. "I want to eat burger" got dosas first (found by a person using the app)
+
+Genie said burgers aren't sold, then listed Masala Dosa and Idli Sambar above Vada Pav: the leftover results were sorted by restaurant rating. On the Restaurants page, a user with a peanut allergy was told nothing was close, although Pav Bhaji was safe for them, and not why Vada Pav was missing.
+
+**Change:** Genie's search now uses the same similar-dish step as the page. Dishes come closest first, only from what this person can order, and dishes hidden for diet or allergens are named with the reason. If the check itself fails, the page says so instead of claiming there is nothing.

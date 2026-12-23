@@ -21,6 +21,7 @@ import { getProfile } from "../domain/profile";
 import { TwiggyError } from "../domain/errors";
 import { namedAllergens, readAllergies } from "./allergy";
 import { readIntent, type IntentReading } from "./intent";
+import { readSearch, similarForGenie } from "./similar";
 import { extractTurnConstraints, isPlainYes, needsClarification, type Reply } from "./constraints";
 import { dishIdsIn, placeOrderGate, seenDishIds } from "./gates";
 import { readReply, type ReplyReading } from "./reply";
@@ -116,9 +117,16 @@ export interface TurnStats {
   blockedAttempts: number;
   blocked: { tool: string; code: string }[];
   calls: { tool: string; input: unknown; code?: string; ms: number }[];
+  /** Tokens of small model calls made inside a tool, for an honest cost. */
+  sideTokens: { input: number; output: number };
 }
 
-function wrapTools(raw: ToolSet, getState: () => GenieState, setState: (s: GenieState) => void, latestReply: Reply, seenDishes: Set<string>, emit: Emit, stats: TurnStats): ToolSet {
+function addSide(stats: TurnStats, input: number, output: number) {
+  stats.sideTokens.input += input;
+  stats.sideTokens.output += output;
+}
+
+function wrapTools(userId: string, raw: ToolSet, getState: () => GenieState, setState: (s: GenieState) => void, latestReply: Reply, seenDishes: Set<string>, emit: Emit, stats: TurnStats): ToolSet {
   const out: ToolSet = {};
   for (const [name, t] of Object.entries(raw)) {
     const exec = t.execute;
@@ -166,6 +174,21 @@ function wrapTools(raw: ToolSet, getState: () => GenieState, setState: (s: Genie
           result = gateError("DISH_NOT_LOOKED_UP", `No tool has returned dish ${String(args.dish_id)} in this chat, so it was not added. Find the dish the user asked for with search_restaurants or get_menu, then add it with the id from the result.`);
         } else {
           result = (await exec(args, opts)) as McpResult;
+          if (name === "search_restaurants" && !result.isError && result.structuredContent) {
+            // Food we don't sell: only really similar dishes, or none. The same filters go along on every search.
+            const { query, dish_query, cuisine, ...filters } = args;
+            void cuisine; // the model's guess at where such food would be
+            const words = [...new Set([query, dish_query].filter(Boolean).map(String))].join(" ");
+            const structuredContent = await similarForGenie(
+              { userId },
+              filters,
+              result.structuredContent,
+              words,
+              async (dish) => ((await exec({ ...filters, dish_query: dish }, opts)) as McpResult).structuredContent ?? null,
+              (i, o) => addSide(stats, i, o),
+            );
+            if (structuredContent !== result.structuredContent) result = { structuredContent, content: [{ type: "text", text: JSON.stringify(structuredContent) }] };
+          }
         }
 
         const code = errorCode(result);
@@ -263,7 +286,13 @@ export async function runGenieTurn(input: TurnInput) {
   ]);
   state = mergeTurn({ ...state, turn: state.turn + 1 }, { ...said, allergens: [...said.allergens, ...allergy.avoid] });
   const hasPastOrders = (pastOrders[0]?.n ?? 0) > 0;
-  const clarifyReason = needsClarification(userText, { hasHistory: history.some((m) => m.role === "assistant"), cartEmpty: cart.empty, hasPastOrders, menuWords: menuWords(snap) });
+  const stats: TurnStats = { toolCalls: 0, blockedAttempts: 0, blocked: [], calls: [], sideTokens: { input: 0, output: 0 } };
+  const context = { hasHistory: history.some((m) => m.role === "assistant"), cartEmpty: cart.empty, hasPastOrders, menuWords: menuWords(snap) };
+  let clarifyReason = needsClarification(userText, context);
+  // "shawarma dikhao" does name a food, just not one on our menu: search and say so, instead of asking what they want
+  if (clarifyReason && !needsClarification(userText, { ...context, namesFood: true })) {
+    if ((await readSearch(userText, dishNames, (i, o) => addSide(stats, i, o))).kind === "food") clarifyReason = null;
+  }
   const usual = hasPastOrders && history.length === 0 ? (await getUsual({ userId: input.userId })).suggestion : null;
 
   emit({ type: "data-constraints", id: "constraints", data: { ...state.constraints, profileAllergens: profile.allergens, diet: profile.diet }, transient: false });
@@ -283,14 +312,13 @@ export async function runGenieTurn(input: TurnInput) {
   // ── tools: Twiggy MCP, wrapped with the code gates ──
   let mcp: MCPClient | null = null;
   let tools: ToolSet = {};
-  const stats: TurnStats = { toolCalls: 0, blockedAttempts: 0, blocked: [], calls: [] };
   if (!clarifyReason) {
     mcp = await createMCPClient({
       transport: { type: "http", url: `${input.baseUrl}/mcp`, headers: { Authorization: `Bearer ${input.token}` } },
       clientName: "twiggy-genie",
     });
     const raw = (await mcp.tools()) as ToolSet;
-    tools = wrapTools(raw, () => state, (s) => (state = s), reply, seenDishIds(messages, instructions), emit, stats);
+    tools = wrapTools(input.userId, raw, () => state, (s) => (state = s), reply, seenDishIds(messages, instructions), emit, stats);
   }
 
   // Unless the user asked for a change, this turn can't touch the cart, make a bill or order
@@ -316,8 +344,8 @@ export async function runGenieTurn(input: TurnInput) {
     try {
       // a failed model call rejects the usage promise; still save the conversation and a trace
       const usage = await Promise.resolve(result.totalUsage).catch(() => ({ inputTokens: 0, outputTokens: 0 }));
-      const inputTokens = (usage.inputTokens ?? 0) + replyUsage.inputTokens + wanted.inputTokens + allergy.inputTokens;
-      const outputTokens = (usage.outputTokens ?? 0) + replyUsage.outputTokens + wanted.outputTokens + allergy.outputTokens;
+      const inputTokens = (usage.inputTokens ?? 0) + replyUsage.inputTokens + wanted.inputTokens + allergy.inputTokens + stats.sideTokens.input;
+      const outputTokens = (usage.outputTokens ?? 0) + replyUsage.outputTokens + wanted.outputTokens + allergy.outputTokens + stats.sideTokens.output;
       const title = convo.title ?? userText.slice(0, 60);
       await db
         .update(conversations)
