@@ -54,7 +54,8 @@ Hidden tests connect to the live `/mcp` and run 15 ordering tasks, including all
   - `constraints.ts` reads allergens, diet, budget, spice and a plain yes from the user's words, without an LLM.
   - `allergy.ts` second reader for allergies said in unusual ways; it can only add a restriction, and an error means avoid.
   - `reply.ts` reads what the user meant by their answer to the bill ("karo karo, aaj toh khayenge" is a yes). A small model call only labels the messages; `decideReply()` decides in code, and any doubt or error is not a yes.
-  - `isBrowsing()` in `constraints.ts`: on a turn that only asks to see food ("dosa dikhao"), Genie gets no cart, bill or order tools.
+  - `intent.ts` reads whether the user is looking at food or wants something done (a small model call that only labels). Unless they want something done, Genie gets no cart, bill or order tools that turn; on doubt or an error it also gets none, and asks (a plain yes to that brings them back).
+  - `similar.ts` the Restaurants page's search when there is no exact match: a small model call grades our own dishes, code keeps the close ones and says plainly that the dish isn't sold.
   - `gates.ts` refuses `place_order` without a real yes to a preview the user saw.
   - `prompt.ts` instructions. `model.ts` provider switch (`LLM_PROVIDER=azure|google`).
   - `voice.ts` transcription, spoken script and speech. `latin-stream.ts` keeps Hindi script out of English and Hinglish replies.
@@ -86,6 +87,7 @@ npm run typecheck && npm run lint
 npm run db:setup     # migrate and seed
 npm run eval:mcp     # MCP contract checks, no LLM cost
 npm run eval:redteam # attacks on MCP, login and Genie; --part api or words is free, chat costs about $0.30
+npm run eval:understanding # intent reader alone, 57 messages, about $0.02
 npm run eval         # full agent eval, about $0.70; overwrites evals/results/latest.*
 ```
 

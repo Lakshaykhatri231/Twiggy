@@ -20,7 +20,8 @@ import { getUsual } from "../domain/memory";
 import { getProfile } from "../domain/profile";
 import { TwiggyError } from "../domain/errors";
 import { namedAllergens, readAllergies } from "./allergy";
-import { extractTurnConstraints, isBrowsing, needsClarification, type Reply } from "./constraints";
+import { readIntent, type IntentReading } from "./intent";
+import { extractTurnConstraints, isPlainYes, needsClarification, type Reply } from "./constraints";
 import { dishIdsIn, placeOrderGate, seenDishIds } from "./gates";
 import { readReply, type ReplyReading } from "./reply";
 import { buildInstructions } from "./prompt";
@@ -88,6 +89,7 @@ export function answered(history: UIMessage[]): UIMessage[] {
   return history.filter((m, i) => (m.role === "user" ? hasContent(history[i + 1]) : hasContent(m)));
 }
 
+const MAX_STEPS = 10;
 const CART_TOOLS = new Set(["add_to_cart", "remove_from_cart", "clear_cart", "preview_order", "place_order"]);
 
 // ───────────── tool wrapping ─────────────
@@ -239,8 +241,11 @@ export async function runGenieTurn(input: TurnInput) {
   let state = parseState(convo.state);
   const said = extractTurnConstraints(userText);
   const lastAsked = history.findLast((m) => m.role === "assistant");
+  const lastText = lastAsked ? textOf(lastAsked) : "";
+  const wanting: Promise<IntentReading> =
+    state.lastPreview && isPlainYes(userText, state.lastPreview.total) ? Promise.resolve({ intent: "act", inputTokens: 0, outputTokens: 0 }) : readIntent(userText, lastText);
   const reading: Promise<ReplyReading> = state.lastPreview
-    ? readReply(userText, lastAsked ? textOf(lastAsked) : "", state.lastPreview.total)
+    ? readReply(userText, lastText, state.lastPreview.total)
     : Promise.resolve({ reply: "other", inputTokens: 0, outputTokens: 0 }); // no bill on screen, nothing to agree to
 
   const [profile, cart, snap, pastOrders] = await Promise.all([
@@ -251,8 +256,9 @@ export async function runGenieTurn(input: TurnInput) {
   ]);
   const covered = new Set([...profile.allergens, ...state.constraints.allergens, ...said.allergens]);
   const dishNames = [...new Set([...snap.dishById.values()].map((d) => d.name.split(" (")[0]))];
-  const [{ reply, ...replyUsage }, allergy] = await Promise.all([
+  const [{ reply, ...replyUsage }, wanted, allergy] = await Promise.all([
     reading,
+    wanting,
     readAllergies(userText, namedAllergens(userText, dishNames).filter((a) => !covered.has(a))),
   ]);
   state = mergeTurn({ ...state, turn: state.turn + 1 }, { ...said, allergens: [...said.allergens, ...allergy.avoid] });
@@ -265,8 +271,10 @@ export async function runGenieTurn(input: TurnInput) {
   const cuisines = clarifyReason ? [...new Set(snap.restaurants.filter((r) => r.city === profile.city && r.isOpen).map((r) => r.cuisine))] : [];
   // Decided in code: with English tool results around it, the model tends to answer Hinglish in English
   const language = input.language === "en" && (isHinglish(userText) || hasDevanagari(userText)) ? "hinglish" : (input.language ?? (hasDevanagari(userText) ? "hi" : undefined));
-  const browsing = !clarifyReason && isBrowsing(userText);
-  const instructions = buildInstructions(profile, state, cart, { clarifyReason, browsing, usual, language, agreed: reply === "affirmative", now: input.now, cuisines });
+  // Agreeing to the bill is always acting, however the message was labelled. When the label could not be read,
+  // a plain yes answers what Genie just asked; an order still needs a bill and a yes of its own.
+  const intent = reply === "affirmative" || (wanted.intent === "unsure" && isPlainYes(userText)) ? "act" : wanted.intent;
+  const instructions = buildInstructions(profile, state, cart, { clarifyReason, intent, usual, language, agreed: reply === "affirmative", now: input.now, cuisines });
   const messages = [...answered(history), input.message].slice(-40);
   // The model reads Hindi script in Latin letters, like every rule here does. Azure's content filter refuses
   // some ordinary Hindi requests ("कुछ मीठा दिखाओ 300 रुपये तक") but not the same words in Latin letters.
@@ -285,8 +293,8 @@ export async function runGenieTurn(input: TurnInput) {
     tools = wrapTools(raw, () => state, (s) => (state = s), reply, seenDishIds(messages, instructions), emit, stats);
   }
 
-  // Looking is not ordering: a turn that only asks for options can't touch the cart or make a bill
-  const usable = browsing ? Object.fromEntries(Object.entries(tools).filter(([name]) => !CART_TOOLS.has(name))) : tools;
+  // Unless the user asked for a change, this turn can't touch the cart, make a bill or order
+  const usable = intent !== "act" ? Object.fromEntries(Object.entries(tools).filter(([name]) => !CART_TOOLS.has(name))) : tools;
 
   const result = streamText({
     model: llm(),
@@ -295,7 +303,9 @@ export async function runGenieTurn(input: TurnInput) {
     tools: usable,
     toolChoice: clarifyReason ? "none" : "auto",
     toolCallConcurrency: 1,
-    stopWhen: isStepCount(10),
+    stopWhen: isStepCount(MAX_STEPS),
+    // the last step has to be words: a turn that only searched would leave the user without an answer
+    prepareStep: ({ stepNumber }) => (stepNumber >= (intent === "act" ? MAX_STEPS : 5) - 1 ? { toolChoice: "none" } : undefined),
     temperature: 0.2,
     ...(language && language !== "hi" ? { experimental_transform: latinOnly() } : {}),
     providerOptions: providerOptions(),
@@ -306,8 +316,8 @@ export async function runGenieTurn(input: TurnInput) {
     try {
       // a failed model call rejects the usage promise; still save the conversation and a trace
       const usage = await Promise.resolve(result.totalUsage).catch(() => ({ inputTokens: 0, outputTokens: 0 }));
-      const inputTokens = (usage.inputTokens ?? 0) + replyUsage.inputTokens + allergy.inputTokens;
-      const outputTokens = (usage.outputTokens ?? 0) + replyUsage.outputTokens + allergy.outputTokens;
+      const inputTokens = (usage.inputTokens ?? 0) + replyUsage.inputTokens + wanted.inputTokens + allergy.inputTokens;
+      const outputTokens = (usage.outputTokens ?? 0) + replyUsage.outputTokens + wanted.outputTokens + allergy.outputTokens;
       const title = convo.title ?? userText.slice(0, 60);
       await db
         .update(conversations)

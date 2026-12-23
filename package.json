@@ -16,7 +16,8 @@
     "db:setup": "npm run db:migrate && npm run db:seed",
     "eval": "tsx evals/run.ts",
     "eval:redteam": "tsx evals/redteam.ts",
-    "eval:mcp": "tsx evals/mcp-harness.ts"
+    "eval:mcp": "tsx evals/mcp-harness.ts",
+    "eval:understanding": "tsx evals/understanding.ts"
   },
   "dependencies": {
     "@ai-sdk/azure": "4.0.147",

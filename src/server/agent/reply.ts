@@ -57,7 +57,7 @@ export async function readReply(userText: string, askedText: string, billTotal?:
       prompt: JSON.stringify({ assistant_asked: askedText.slice(-600), customer_replied: userText.slice(0, 500) }),
       temperature: 0,
       maxOutputTokens: 200,
-      abortSignal: AbortSignal.timeout(8_000),
+      abortSignal: AbortSignal.timeout(20_000),
       providerOptions: providerOptions(),
     });
     return { reply: decideReply(text, askedText), inputTokens: usage.inputTokens ?? 0, outputTokens: usage.outputTokens ?? 0 };

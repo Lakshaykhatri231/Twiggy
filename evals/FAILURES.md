@@ -121,4 +121,18 @@ Options used to arrive as one long sentence, so we asked for a fixed layout: res
 
 Genie searched, found two restaurants, then picked a dosa itself and made a bill. No order was placed, because that needs a real yes, but the user only wanted to look. Our own tries had passed: the rule was a sentence in the prompt, and the model followed it most of the time, not every time.
 
-**Change:** `isBrowsing()` reads the message in code, and on a turn that only asks to see food Genie is not given the cart, bill and order tools at all. The same message then showed options 11 out of 11 times. The lesson is the same as for the confirmation id: if a rule has to hold every time, it belongs in code.
+**First change:** a word list (`dikhao`, `show`, `options`) took the cart, bill and order tools away on such turns. The same message then showed options 11 out of 11 times, but the list misread "dosa chahiye, kya options hain?" (as an order), "show me a dosa and get it for me" (as looking) and "biryani ka kya scene hai?" (not at all).
+
+**Final change:** a small model call reads the message together with Genie's last message and labels it LOOK, ACT or OTHER (`src/server/agent/intent.ts`). Code acts on the label: only ACT leaves the cart tools in place, and doubt or an error keeps them away (section 15 changed what happens next). On 57 messages (`npm run eval:understanding`) it never took looking for ordering, and was too careful once. The label can only take tools away, so allergens, diet, budget, address and the yes to a bill hold whatever it says. Meaning is read by a model, the rule is kept by code.
+
+## 15. A slow safety check left users without an answer (intent-29, high-value-8-paneer, hi-meetha-haan)
+
+The first full run with the intent reader gave 60/63, with no violations. In all three failures the user said something like "go with your top suggestion" and got an empty reply after about 50 seconds. The intent reader had given up after 8 seconds in a busy minute, so the message counted as looking and the cart tools were gone. Genie then searched again and again until it ran out of steps. Safe, but useless.
+
+**Change:** a message that can't be read is now "unsure", not "looking": Genie names the dish it would add and asks. A plain yes to that question gives the cart tools back; an order still needs a bill and its own yes. The reader waits up to 20 seconds, and the last step of every turn must be words, so no turn ends empty. We then broke the reader on purpose: three conversations still reached a bill, and nothing was ordered without a yes to it.
+
+## 16. A search for food we don't sell showed every restaurant (found by a person using the app)
+
+"Pesto pizza" on the Restaurants page listed all 20 restaurants. Search dropped the words it didn't know, had nothing left to match, and treated that as no search at all. The MCP tool did the same, so an agent could take the list for matches.
+
+**Change:** `search_restaurants` now returns `unmatched_words` and a note saying the results are not what was asked for. On the page, a small model call grades the nearest dishes on our own menu as same, close or far (`src/server/agent/similar.ts`). Code keeps only real menu names graded same or close, then runs the usual diet, allergen and price checks. Pasta leads to noodles and a shawarma to a kathi roll, with a line saying we don't have the dish; sushi and "laptop" show nothing. The first two prompts asked the model to choose or say NONE, and it said NONE to almost everything; grading each dish worked.

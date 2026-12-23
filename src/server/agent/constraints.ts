@@ -193,21 +193,6 @@ const FOOD_SIGNALS = new Set(
 
 const REFERENTIAL_ONLY = /^(make it|make that|make them|same|same again|one more|another one|another|add another|double it|change it|swap it|remove it|that one|this one|the first one|the second one|more|less|two|2|three|3|do|teen)\b[\s\w]{0,20}$/;
 
-const BROWSE =
-  /\b(show|list|options?|choices|suggest|recommend|menu|dikha\w*|dikhla\w*|batao|bataiye|bata do|what (all )?(do you have|have you got|is there|can i (get|eat|have)|are)|what's (there|good|available)|which (restaurants?|places?|dish(es)?|ones?)|(is|are) there any|do you have|available|kya kya|(kya|kuch) (hai|milega|milta|milegi)|(hai|milega|milegi) kya)\b/;
-/** Words that ask for something to be done, or for a bill, cart or order rather than for food choices. */
-const NOT_BROWSE =
-  /\b(add|order(s|ed|ing)?|buy|book|place|get me|i('ll| will) (have|take)|bill|cart|total|checkout|confirm|cancel|track|remove|replace|swap|change|instead|make it|go with|go ahead|pick|choose|usual|same|repeat|mangwa\w*|manga (do|lo|dijiye)|mangao|bhej\w*|daal (do|dijiye)|dal do|jod\w*|hata\w*|kar do|kardo|le lo|le aao|chahiye)\b/;
-
-/**
- * True when the user only wants to look ("dosa dikhao", "show me desserts"). Genie then gets no cart or bill
- * tools for the turn: told only in the prompt, the model sometimes picked a dish and made a bill anyway.
- */
-export function isBrowsing(text: string): boolean {
-  const t = lower(text);
-  return BROWSE.test(t) && !NOT_BROWSE.test(t);
-}
-
 export interface ClarifyContext {
   hasHistory: boolean;
   cartEmpty: boolean;
