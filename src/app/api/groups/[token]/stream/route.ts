@@ -27,7 +27,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ token: s
             db.select({ v: carts.version, s: carts.status }).from(carts).where(eq(carts.id, g.cartId)),
             db.select().from(groupOrders).where(eq(groupOrders.id, g.id)),
           ]);
-          const key = `${c?.v}:${c?.s}:${gr?.status}`;
+          const key = `${c?.v}:${c?.s}:${gr?.status}:${gr?.friendsAnyDiet}`;
           if (key === last) return;
           last = key;
           const view = await groupView(gr ?? g, me);

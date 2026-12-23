@@ -144,6 +144,11 @@ export function tighten(base: Constraints, extra: Partial<Constraints> | undefin
   };
 }
 
+/** The host's rules for a friend's dish in a group order: the allergens always, the diet unless the host allowed any. */
+export function hostRulesForFriend(host: Constraints, friendsAnyDiet: boolean): Constraints {
+  return friendsAnyDiet ? { ...host, diet: "nonveg" } : host;
+}
+
 export function allergenWarnings(allergens: readonly Allergen[]): string[] {
   return unverifiableAllergens(allergens).map(
     (a) =>

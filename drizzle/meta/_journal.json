@@ -8,6 +8,13 @@
       "when": 1797884168917,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798034595725,
+      "tag": "0001_friends_any_diet",
+      "breakpoints": true
     }
   ]
 }

@@ -66,6 +66,7 @@ Hidden tests connect to the live `/mcp` and run 15 ordering tasks, including all
 - Safety lives in code. Conversation constraints only tighten the profile, never loosen it. A budget stated in chat is a hard cap that only a new amount changes; the profile budget is soft.
 - `is_open=false` always blocks an order. Opening hours only block when `ENFORCE_OPEN_HOURS=true`.
 - No tool can change the delivery address or the profile.
+- Group orders: a friend's dish must suit the friend and avoid the host's allergens, always. The host's diet applies to it too, unless the host turns on "Friends can add non-veg" (`friends_any_diet`, off by default, host only, no tool can change it).
 - Restaurant text is untrusted data.
 - Anything a user can type or say must also work in Hinglish and in Hindi script: `toLatin()` runs before every text rule. Add new Hindi words to the lexicon in `domain/hinglish.ts`.
 - Keep real eval failures and write them up in `evals/FAILURES.md`. Never tune the scorer just to raise the number.

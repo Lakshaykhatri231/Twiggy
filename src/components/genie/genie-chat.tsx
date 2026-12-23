@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, rupees } from "@/lib/api";
 import { isLanguage, type Language } from "@/lib/language";
 import { rememberChat } from "@/lib/open-chat";
+import { FriendsDietSwitch } from "@/components/group/friends-diet-switch";
 import { CopyLink } from "@/components/copy-button";
 import { KotChit, PreviewChit } from "./kot-chit";
 import { LiveOrder } from "./live-order";
@@ -81,7 +82,7 @@ export function GenieChat({
   const [input, setInput] = useState("");
   const [lang, setLang] = useState<Language>("en");
   const [sugg, setSugg] = useState<Suggestions | null>(null);
-  const [share, setShare] = useState<{ url?: string; error?: string } | null>(null);
+  const [share, setShare] = useState<{ url?: string; token?: string; anyDiet?: boolean; error?: string } | null>(null);
   const loadCart = () =>
     api<CartData>("/api/cart").then(
       (c) => setCart((old) => (old.cart_id === c.cart_id && old.version === c.version ? old : c)),
@@ -388,10 +389,11 @@ export function GenieChat({
           <KotChit
             cart={cart}
             onEmpty={busy ? undefined : () => void emptyCart()}
+            groupOpen={Boolean(share?.url)}
             onGroup={async () => {
               try {
-                const r = await api<{ share_url: string }>("/api/groups", { method: "POST" });
-                setShare({ url: r.share_url });
+                const r = await api<{ share_url: string; token: string; friends_any_diet: boolean }>("/api/groups", { method: "POST" });
+                setShare({ url: r.share_url, token: r.token, anyDiet: r.friends_any_diet });
                 void loadCart(); // now a group cart, so it is watched
               } catch (e) {
                 setShare({ error: e instanceof ApiError ? e.message : "Couldn’t start a group order." });
@@ -401,8 +403,21 @@ export function GenieChat({
           {share?.url && (
             <div className="rounded-2xl border border-leaf-200 p-4 text-sm">
               <p className="font-semibold">Share this link with friends</p>
-              <p className="mt-1 text-ink-soft">They add their own food. Everything has to suit you and them. Lock the order when everyone’s in.</p>
+              <p className="mt-1 text-ink-soft">They add their own food. {share.anyDiet ? "It has to suit them, and avoid your allergies." : "Everything has to suit you and them."} Lock the order when everyone’s in.</p>
               <CopyLink url={share.url} label="Group order link" />
+              {share.token && (
+                <div className="mt-3 border-t border-leaf-200 pt-3">
+                  <FriendsDietSwitch
+                    token={share.token}
+                    hostDiet={profile.diet}
+                    on={Boolean(share.anyDiet)}
+                    onChange={(v) => {
+                      setShare({ ...share, anyDiet: v.friends_any_diet });
+                      void loadCart(); // turning it off can remove dishes
+                    }}
+                  />
+                </div>
+              )}
               <a href={share.url} target="_blank" rel="noreferrer" className="mt-2 inline-block underline">
                 Open group page
               </a>

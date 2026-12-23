@@ -28,7 +28,7 @@ export interface PreviewData {
   cart_id?: string;
   cart_version?: number;
   restaurant: { id: string; name: string };
-  items: { dish_id: string; name: string; quantity: number; unit_price: number; line_total: number; added_by?: string | null }[];
+  items: { dish_id: string; name: string; quantity: number; unit_price: number; line_total: number; veg_type?: string; added_by?: string | null }[];
   total: number;
   eta_minutes: number;
   deliver_to: string;

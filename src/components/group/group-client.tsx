@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ALLERGEN_OPTIONS } from "@/components/profile/profile-fields";
+import { FriendsDietSwitch } from "./friends-diet-switch";
 import { Chip, Input, Spice, VegMark } from "@/components/ui";
 import { api, ApiError, rupees } from "@/lib/api";
 
@@ -19,6 +20,8 @@ export interface GroupViewData {
   me: { id: string; name: string; is_host: boolean; is_guest: boolean; rules: string | null } | null;
   menu: { dish_id: string; name: string; price: number; veg_type: string; spice_level: number; safe: boolean; reason: string | null }[];
   rules_note: string;
+  host_diet: string;
+  friends_any_diet: boolean;
 }
 
 /** Someone who joined earlier from this browser */
@@ -173,7 +176,8 @@ export function GroupClient({ token, initial, loggedIn, guests }: { token: strin
         </div>
 
         {v.me?.is_host && v.status !== "ordered" && v.status !== "expired" && (
-          <div className="space-y-2">
+          <div className="space-y-3">
+            <FriendsDietSwitch token={token} hostDiet={v.host_diet} on={v.friends_any_diet} onChange={setV} />
             <button
               type="button"
               disabled={busy !== null}

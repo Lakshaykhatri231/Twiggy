@@ -4,8 +4,11 @@ import { useEffect, useState } from "react";
 import { rupees } from "@/lib/api";
 import type { CartData, PreviewData } from "./types";
 
+/** Said next to a friend's dish, so a vegetarian host sees it before paying */
+const MEAT: Record<string, string> = { nonveg: " · non-veg", egg: " · egg" };
+
 /** The kitchen order ticket: live cart. Prints a new line whenever the cart changes. */
-export function KotChit({ cart, onGroup, onEmpty }: { cart: CartData | null; onGroup?: () => void; onEmpty?: () => void }) {
+export function KotChit({ cart, onGroup, groupOpen, onEmpty }: { cart: CartData | null; onGroup?: () => void; /** the invite link is already on screen */ groupOpen?: boolean; onEmpty?: () => void }) {
   if (!cart || cart.empty) {
     return (
       <div className="chit px-5 py-6 text-[13px] leading-6">
@@ -27,7 +30,7 @@ export function KotChit({ cart, onGroup, onEmpty }: { cart: CartData | null; onG
           <li key={`${i.dish_id}-${i.quantity}-${i.added_by ?? ""}`} className="print-in flex justify-between gap-3">
             <span>
               {i.quantity} × {i.name}
-              {i.added_by && <span className="block text-[11px] text-[#6b6a60]">added by {i.added_by}</span>}
+              {i.added_by && <span className="block text-[11px] text-[#6b6a60]">added by {i.added_by}{MEAT[i.veg_type ?? ""] ?? ""}</span>}
             </span>
             <span className="tabular-nums">{i.line_total}</span>
           </li>
@@ -42,9 +45,9 @@ export function KotChit({ cart, onGroup, onEmpty }: { cart: CartData | null; onG
       {cart.warnings?.filter((w) => !/not track/.test(w)).map((w) => (
         <p key={w} className="mt-2 text-[12px] text-[#a3281f]">{w}</p>
       ))}
-      {onGroup && !cart.is_group_cart && (
+      {onGroup && !(cart.is_group_cart && groupOpen) && (
         <button type="button" onClick={onGroup} className="mt-3 w-full rounded-md border border-dashed border-[#b9b6a8] py-1.5 text-[12px] hover:bg-[#f1efe6]">
-          Invite friends to add items
+          {cart.is_group_cart ? "Show the group link" : "Invite friends to add items"}
         </button>
       )}
       {onEmpty && (
@@ -89,7 +92,7 @@ export function PreviewChit({
           <li key={`${i.dish_id}-${i.added_by ?? ""}`} className="flex justify-between gap-3">
             <span>
               {i.quantity} × {i.name}
-              {i.added_by && <span className="block text-[11px] text-[#6b6a60]">added by {i.added_by}</span>}
+              {i.added_by && <span className="block text-[11px] text-[#6b6a60]">added by {i.added_by}{MEAT[i.veg_type ?? ""] ?? ""}</span>}
             </span>
             <span className="tabular-nums">{i.line_total}</span>
           </li>

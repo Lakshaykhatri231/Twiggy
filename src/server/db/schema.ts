@@ -291,6 +291,8 @@ export const groupOrders = pgTable("group_orders", {
     .references(() => carts.id, { onDelete: "cascade" }),
   shareToken: text("share_token").notNull().unique(),
   status: groupStatusEnum("status").notNull().default("open"),
+  /** the host lets friends add food outside the host's own diet; the host's allergens always apply */
+  friendsAnyDiet: boolean("friends_any_diet").notNull().default(false),
   createdAt: ts("created_at").notNull().defaultNow(),
   expiresAt: ts("expires_at").notNull(),
 });

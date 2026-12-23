@@ -7,6 +7,7 @@ import {
   allergenWarnings,
   amountNeedsReconfirmation,
   checkDish,
+  hostRulesForFriend,
   tighten,
   DELIVERY_RADIUS_KM,
   HIGH_VALUE_THRESHOLD,
@@ -177,6 +178,8 @@ export interface AddOptions {
   cartOwnerId?: string;
   /** group adds: the host's active cart must still belong to this open group */
   expectGroupId?: string;
+  /** group adds: the host allows food outside the host's own diet */
+  friendsAnyDiet?: boolean;
 }
 
 export async function addToCart(ctx: Ctx, input: AddInput, opts: AddOptions = {}) {
@@ -207,7 +210,7 @@ export async function addToCart(ctx: Ctx, input: AddInput, opts: AddOptions = {}
     }
     assertDelivers(owner, restaurant);
     // Guardrails: the cart owner's profile (+ session extras), and for group adds also the member's own profile.
-    const ownerC = tighten(profileConstraints(owner), opts.extra);
+    const ownerC = hostRulesForFriend(tighten(profileConstraints(owner), opts.extra), Boolean(opts.memberId && opts.friendsAnyDiet));
     const checks = [checkDish(toDishLike(dish), ownerC)];
     if (opts.memberConstraints) checks.push(checkDish(toDishLike(dish), opts.memberConstraints));
     const violations = checks.flatMap((c) => c.violations);
@@ -226,8 +229,9 @@ export async function addToCart(ctx: Ctx, input: AddInput, opts: AddOptions = {}
     if (opts.expectGroupId) {
       if (cart.groupId !== opts.expectGroupId) throw new TwiggyError("GROUP_LOCKED", "This group order has already been placed or closed.");
       // share-lock the group row so a concurrent host "lock" serialises with this add
-      const g = await tx.execute<{ status: string }>(sql`select status from group_orders where id = ${opts.expectGroupId} for share`);
+      const g = await tx.execute<{ status: string; friends_any_diet: boolean }>(sql`select status, friends_any_diet from group_orders where id = ${opts.expectGroupId} for share`);
       if (g.rows[0]?.status !== "open") throw new TwiggyError("GROUP_LOCKED", "The host has locked this group order. Ask them to unlock it to make changes.");
+      if (opts.friendsAnyDiet && !g.rows[0].friends_any_diet) throw new TwiggyError("DIET_CONFLICT", "The host just changed what friends can add. Look at the menu again.");
     }
     let lines = await cartLines(cart.id, tx);
     const memberId = opts.memberId ?? null;

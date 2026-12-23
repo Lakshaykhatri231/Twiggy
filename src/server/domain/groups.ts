@@ -1,18 +1,19 @@
 /**
  * Group orders: the host shares /g/<token>; friends (logged in or guests) add their own items
  * to the host's cart. Every item must satisfy BOTH the host's diet + allergens (it's the host's
- * order and delivery) AND the adder's own diet + allergens. The host locks, previews and places.
+ * order and delivery) AND the adder's own diet + allergens. The host can let friends add food outside
+ * the host's diet, never outside the host's allergens. The host locks, previews and places.
  */
 import { randomBytes } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "../db/client";
-import { carts, groupMembers, groupOrders, orders } from "../db/schema";
+import { cartItems, carts, groupMembers, groupOrders, orders } from "../db/schema";
 import { hashToken, safeEqual } from "../auth/tokens";
 import { normalizeAllergens, normalizeDiet, prettyAllergen, type Allergen, type Diet } from "./allergens";
 import { addToCart, cartLines, lockActiveCart, presentCart } from "./cart";
 import { catalog } from "./catalog";
 import { TwiggyError } from "./errors";
-import { checkDish, tighten, type Constraints } from "./guardrails";
+import { checkDish, dietAllows, hostRulesForFriend, tighten, type Constraints } from "./guardrails";
 import { getProfile, profileConstraints } from "./profile";
 import { INJECTION_PATTERNS } from "./sanitize";
 import { toDishLike } from "./search";
@@ -137,7 +138,7 @@ export async function memberAddItem(g: GroupRow, me: MemberRow, input: { dish_id
   return addToCart(
     { userId: g.hostUserId },
     { dish_id: input.dish_id, quantity: input.quantity ?? 1, mode: input.mode ?? "add" },
-    { cartOwnerId: g.hostUserId, memberId: me.isHost ? null : me.id, memberConstraints: me.isHost ? undefined : memberConstraints(me), expectGroupId: g.id },
+    { cartOwnerId: g.hostUserId, memberId: me.isHost ? null : me.id, memberConstraints: me.isHost ? undefined : memberConstraints(me), expectGroupId: g.id, friendsAnyDiet: g.friendsAnyDiet },
   );
 }
 
@@ -150,6 +151,31 @@ export async function setGroupLock(g: GroupRow, hostId: string, locked: boolean)
     .where(and(eq(groupOrders.id, g.id)))
     .returning();
   return u;
+}
+
+/** Turning it off while friends' dishes depend on it needs `removeConflicts`: the host is told first which ones go. */
+export async function setFriendsAnyDiet(g: GroupRow, hostId: string, allowed: boolean, removeConflicts = false) {
+  if (g.hostUserId !== hostId) throw new TwiggyError("NOT_FOUND", "Only the host can change this.");
+  const host = await getProfile(hostId);
+  return db.transaction(async (tx) => {
+    // cart first, then group: the same order as a friend adding a dish
+    const cart = await lockActiveCart(tx, hostId);
+    const [now] = await tx.select().from(groupOrders).where(eq(groupOrders.id, g.id)).for("update");
+    if (now.status === "ordered" || cart.groupId !== g.id || now.expiresAt < new Date()) throw new TwiggyError("GROUP_LOCKED", "This group order has been placed or closed.");
+    if (!allowed) {
+      const conflicts = (await cartLines(cart.id, tx)).filter((l) => l.memberId && !dietAllows(host.diet, toDishLike(l.dish)));
+      if (conflicts.length && !removeConflicts) {
+        const names = new Map((await tx.select().from(groupMembers).where(eq(groupMembers.groupId, g.id))).map((m) => [m.id, m.displayName]));
+        throw new TwiggyError("DIET_CONFLICT", `Turning this off removes ${conflicts.map((l) => `${l.dish.name} (${names.get(l.memberId!)})`).join(", ")}.`);
+      }
+      for (const l of conflicts) {
+        await tx.delete(cartItems).where(and(eq(cartItems.cartId, cart.id), eq(cartItems.dishId, l.dish.id), eq(cartItems.memberId, l.memberId!)));
+      }
+      if (conflicts.length) await tx.update(carts).set({ version: sql`${carts.version} + 1`, updatedAt: new Date() }).where(eq(carts.id, cart.id));
+    }
+    const [u] = await tx.update(groupOrders).set({ friendsAnyDiet: allowed }).where(eq(groupOrders.id, g.id)).returning();
+    return u;
+  });
 }
 
 const DIET_WORD: Record<string, string> = { veg: "vegetarian", jain: "Jain", eggetarian: "eggetarian", nonveg: "eats everything" };
@@ -175,10 +201,12 @@ export async function groupView(g: GroupRow, me: MemberRow | null) {
     split.set(key, cur);
   }
 
+  const hostName = hostMember?.displayName ?? "the host";
   // menu for this member: safe for the host AND for them
   const snap = await catalog();
   const hostC = profileConstraints(host);
-  const myC = me && !me.isHost ? tighten(hostC, memberConstraints(me)) : hostC;
+  const friendC = hostRulesForFriend(hostC, g.friendsAnyDiet);
+  const myC = me && !me.isHost ? tighten(friendC, memberConstraints(me)) : hostC;
   const menu = cart?.restaurantId
     ? (snap.dishesByRestaurant.get(cart.restaurantId) ?? [])
         .map((d) => {
@@ -186,8 +214,7 @@ export async function groupView(g: GroupRow, me: MemberRow | null) {
           let reason = c.violations[0]?.message ?? null;
           if (!c.ok && me && !me.isHost) {
             // say whose rule blocks it: the host's (shared order) or the guest's own
-            const hostBlock = checkDish(toDishLike(d), hostC).violations[0];
-            const hostName = hostMember?.displayName ?? "the host";
+            const hostBlock = checkDish(toDishLike(d), friendC).violations[0];
             reason = hostBlock ? `Not allowed in ${hostName}’s order: ${hostBlock.message.replace(/your diet/g, `${hostName}’s diet`).replace(/which you are allergic to/g, `which ${hostName} is allergic to`)}` : reason;
           }
           return { dish_id: d.id, name: d.name, price: d.price, veg_type: d.vegType, spice_level: d.spiceLevel, safe: c.ok, reason };
@@ -214,6 +241,11 @@ export async function groupView(g: GroupRow, me: MemberRow | null) {
     split: [...split].map(([id, s]) => ({ id, ...s })),
     me: me ? { id: me.id, name: me.displayName, is_host: me.isHost, is_guest: !me.userId, rules: me.isHost ? null : memberRules(me) } : null,
     menu,
-    rules_note: `Everything in this order must suit ${hostMember?.displayName ?? "the host"} (${[DIET_WORD[host.diet], ...host.allergens.map((a) => `no ${prettyAllergen(a)}`)].join(", ")}) and the person adding it.`,
+    host_diet: host.diet,
+    friends_any_diet: g.friendsAnyDiet,
+    rules_note:
+      g.friendsAnyDiet && host.diet !== "nonveg"
+        ? `Add what suits you: ${hostName} lets friends order outside ${hostName}’s own diet (${DIET_WORD[host.diet]}).${host.allergens.length ? ` Nobody can add ${host.allergens.map(prettyAllergen).join(", ")}: ${hostName} is allergic.` : ""}`
+        : `Everything in this order must suit ${hostName} (${memberRules(host)}) and the person adding it.`,
   };
 }

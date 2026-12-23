@@ -5,8 +5,11 @@ import { billChangedByOthers, initialState, previewState } from "@/server/agent/
 import { db } from "@/server/db/client";
 import { conversations } from "@/server/db/schema";
 import { addToCart, clearCart, viewCart } from "@/server/domain/cart";
-import { cleanDisplayName, groupView, guestsHere, identify, joinGroup, memberAddItem, setGroupLock, startGroup } from "@/server/domain/groups";
+import { cleanDisplayName, groupView, guestsHere, identify, joinGroup, memberAddItem, setFriendsAnyDiet, setGroupLock, startGroup } from "@/server/domain/groups";
 import { placeOrder, previewOrder, trackOrder } from "@/server/domain/orders";
+import { dishAllergens } from "@/server/domain/allergens";
+import { catalog, type DishRow } from "@/server/domain/catalog";
+import { toDishLike } from "@/server/domain/search";
 import { expectCode, makeUser } from "../helpers";
 
 // R001 is in Mumbai? Pick a Bengaluru restaurant with veg + nonveg dishes: R007 / R025 are Bengaluru.
@@ -14,7 +17,6 @@ const CITY = "Bengaluru";
 
 async function hostWithCart() {
   const host = await makeUser({ diet: "nonveg", allergens: ["shellfish"], city: CITY });
-  const { catalog } = await import("@/server/domain/catalog");
   const snap = await catalog();
   const r = snap.restaurants.find((x) => x.city === CITY && x.isOpen && (snap.dishesByRestaurant.get(x.id) ?? []).some((d) => d.vegType === "nonveg") && (snap.dishesByRestaurant.get(x.id) ?? []).some((d) => d.vegType === "veg" && d.allergens.includes("peanut")))!;
   const dishes = snap.dishesByRestaurant.get(r.id)!;
@@ -80,6 +82,49 @@ describe("group orders", () => {
     await db.update(conversations).set({ state: { ...saved.state, constraints: { allergens: [], maxTotal: card.data.total } } }).where(eq(conversations.id, c.id));
     await memberAddItem(group, member, { dish_id: vegNoPeanut.id });
     expect(await refreshBill(host.userId, c.id, "en")).toBeNull();
+  });
+
+  it("lets friends add outside the host's diet only when the host allows it, and never the host's allergens", async () => {
+    const snap = await catalog();
+    const menu = (id: string) => snap.dishesByRestaurant.get(id)!;
+    const meatOk = (d: DishRow) => d.vegType === "nonveg" && !dishAllergens(toDishLike(d)).has("egg");
+    const eggy = (d: DishRow) => d.vegType !== "veg" && dishAllergens(toDishLike(d)).has("egg");
+    const r = snap.restaurants.find((x) => x.city === CITY && x.isOpen && menu(x.id).some(meatOk) && menu(x.id).some(eggy) && menu(x.id).some((d) => d.vegType === "veg"))!;
+    const [veg, meat, egg] = [menu(r.id).find((d) => d.vegType === "veg" && !dishAllergens(toDishLike(d)).has("egg"))!, menu(r.id).find(meatOk)!, menu(r.id).find(eggy)!];
+    const host = await makeUser({ diet: "veg", allergens: ["egg"], city: CITY });
+    const ctx = { userId: host.userId };
+    await addToCart(ctx, { dish_id: veg.id });
+    let { group } = await startGroup(host.userId);
+    const ravi = (await joinGroup(group, { name: "Ravi", diet: "nonveg", allergens: [] })).member;
+    const asha = (await joinGroup(group, { name: "Asha", diet: "veg", allergens: [] })).member;
+    await expectCode(memberAddItem(group, ravi, { dish_id: meat.id }), "DIET_CONFLICT"); // off by default
+    const friend = await makeUser({ diet: "nonveg", allergens: [], city: CITY });
+    await expectCode(setFriendsAnyDiet(group, friend.userId, true), "NOT_FOUND");
+
+    group = await setFriendsAnyDiet(group, host.userId, true);
+    await memberAddItem(group, ravi, { dish_id: meat.id });
+    await expectCode(memberAddItem(group, ravi, { dish_id: egg.id }), "ALLERGEN_CONFLICT"); // the host's allergy
+    await expectCode(memberAddItem(group, asha, { dish_id: meat.id }), "DIET_CONFLICT"); // her own diet
+    await expectCode(addToCart(ctx, { dish_id: meat.id }), "DIET_CONFLICT"); // the host, and Genie for the host
+    const seen = async (m: typeof ravi, id: string) => (await groupView(group, m)).menu.find((d) => d.dish_id === id)!.safe;
+    expect([await seen(ravi, meat.id), await seen(ravi, egg.id), await seen(asha, meat.id)]).toEqual([true, false, false]);
+    const bill = await previewOrder(ctx, { extra: { allergens: [], diet: "veg" } });
+    expect(bill.warnings.join()).toContain(`Not vegetarian: ${meat.name} (added by Ravi)`);
+
+    // off again: says what goes, removes it only when told to, and the old bill is dead
+    const allowed = group;
+    await expectCode(setFriendsAnyDiet(group, host.userId, false), "DIET_CONFLICT");
+    expect((await viewCart(ctx)).items).toHaveLength(2);
+    group = await setFriendsAnyDiet(group, host.userId, false, true);
+    expect((await viewCart(ctx)).items.map((i) => i.dish_id)).toEqual([veg.id]);
+    await expectCode(placeOrder(ctx, { confirmation_id: bill.confirmation_id, confirm_high_value: true }), "CART_CHANGED_REPREVIEW");
+    await expectCode(memberAddItem(allowed, ravi, { dish_id: meat.id }), "DIET_CONFLICT"); // a friend's page from before the change
+
+    group = await setFriendsAnyDiet(group, host.userId, true);
+    await memberAddItem(group, ravi, { dish_id: meat.id });
+    const last = await previewOrder(ctx);
+    const order = await placeOrder(ctx, { confirmation_id: last.confirmation_id, confirm_high_value: true });
+    expect(order.order_id).toMatch(/^TWG-/);
   });
 
   it("takes nobody for the guest who used this browser before", async () => {

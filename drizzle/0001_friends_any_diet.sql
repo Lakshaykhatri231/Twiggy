@@ -1,0 +1,1 @@
+ALTER TABLE "group_orders" ADD COLUMN "friends_any_diet" boolean DEFAULT false NOT NULL;
