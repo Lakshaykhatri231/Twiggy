@@ -56,7 +56,8 @@ Hidden tests connect to the live `/mcp` and run 15 ordering tasks, including all
   - `reply.ts` reads what the user meant by their answer to the bill ("karo karo, aaj toh khayenge" is a yes). A small model call only labels the messages; `decideReply()` decides in code, and any doubt or error is not a yes.
   - `intent.ts` reads whether the user is looking at food or wants something done (a small model call that only labels). Unless they want something done, Genie gets no cart, bill or order tools that turn; on doubt or an error it also gets none, and asks (a plain yes to that brings them back).
   - `similar.ts` for food we don't sell, on the Restaurants page and in Genie's search: a small model call grades our own dishes, code keeps the close ones this person can order, closest first, and says why others are hidden.
-  - `gates.ts` refuses `place_order` without a real yes to a preview the user saw.
+  - `gates.ts` refuses `place_order` without a real yes to a preview the user saw. It also refuses to clear a group cart until the host has been asked.
+  - `continuing.ts` a cart filled outside the chat: code writes the one-line heads-up, looks up the dishes the user named on that restaurant's menu, and spots "start fresh". On the page, `components/genie/carry-on.tsx` shows the card.
   - `prompt.ts` instructions. `model.ts` provider switch (`LLM_PROVIDER=azure|google`).
   - `voice.ts` transcription, spoken script and speech. `latin-stream.ts` keeps Hindi script out of English and Hinglish replies.
 - `src/app/page.tsx` and `src/components/home/` the home page. The leaf runs the real `extractTurnConstraints()` and `checkDish()` in the browser, so keep both free of server-only imports. `src/app/group/` and `src/components/group/` start and run a group order.

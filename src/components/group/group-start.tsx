@@ -7,6 +7,7 @@ import { CopyLink } from "@/components/copy-button";
 import { api, ApiError } from "@/lib/api";
 import { forgetChat } from "@/lib/open-chat";
 import { FriendsDietSwitch } from "./friends-diet-switch";
+import type { CartData } from "@/components/genie/types";
 import type { OpenGroup } from "./group-panel";
 
 export interface CartBrief {
@@ -14,25 +15,72 @@ export interface CartBrief {
   restaurant: { id: string; name: string } | null;
 }
 
-/** First "start", then how the host wants to choose the food; the answer opens that page with the group already running. */
+/**
+ * First "start"; then, if the cart has food, whether that comes along, because it fixes the restaurant for everyone;
+ * then how the host wants to choose the food. The last answer opens that page with the group already running.
+ */
 export function StartGroup({ cart }: { cart: CartBrief }) {
-  const [asking, setAsking] = useState(false);
-  return asking ? (
-    <Choice cart={cart} title="How do you want to choose the food?" start />
+  const [step, setStep] = useState<"start" | "food" | "how">("start");
+  /** as it is now, not when the page was opened: food may have been added in another tab */
+  const [now, setNow] = useState(cart);
+  const [keep, setKeep] = useState(true);
+  const hasFood = now.items.length > 0 && now.restaurant != null;
+
+  async function begin() {
+    const c = await api<CartData>("/api/cart").then((c): CartBrief => ({ items: c.items.map((i) => `${i.quantity} × ${i.name}`), restaurant: c.restaurant }), () => cart);
+    setNow(c);
+    setKeep(true);
+    setStep(c.items.length && c.restaurant ? "food" : "how");
+  }
+
+  if (step === "food") {
+    const pick = (k: boolean) => {
+      setKeep(k);
+      setStep("how");
+    };
+    return (
+      <div className="mt-8" role="group" aria-label="Your cart already has food">
+        <p className="text-xl font-bold tracking-tight">Your cart already has food from {now.restaurant!.name}</p>
+        <p className="mt-1 text-ink-soft">{now.items.join(", ")}</p>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <button type="button" autoFocus onClick={() => pick(true)} className="door door-genie">
+            <span className="block text-xl font-extrabold">Bring this food along</span>
+            <span className="mt-1 block text-sm">Everyone orders from {now.restaurant!.name}.</span>
+          </button>
+          <button type="button" onClick={() => pick(false)} className="door door-menu">
+            <span className="block text-xl font-extrabold">Start empty</span>
+            <span className="mt-1 block text-sm">Clears your cart. You can choose any restaurant.</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return step === "how" ? (
+    <>
+      {hasFood && (
+        <p className="mt-8 text-ink-soft">
+          {keep ? `Your food from ${now.restaurant!.name} comes along.` : `Your food from ${now.restaurant!.name} will be cleared.`}{" "}
+          <button type="button" onClick={() => setStep("food")} className="underline">
+            Change
+          </button>
+        </p>
+      )}
+      <Choice cart={keep ? now : { items: [], restaurant: null }} title="How do you want to choose the food?" start clearFirst={hasFood && !keep} />
+    </>
   ) : (
     <div className="mt-8">
-      <button type="button" onClick={() => setAsking(true)} className="rounded-full bg-haldi px-7 py-3.5 text-lg font-semibold text-[#1b1b17] hover:bg-haldi-deep">
+      <button type="button" onClick={() => void begin()} className="rounded-full bg-haldi px-7 py-3.5 text-lg font-semibold text-[#1b1b17] hover:bg-haldi-deep">
         Start a group order
       </button>
       <p className="mt-4 max-w-md text-sm text-ink-soft">
-        {cart.items.length > 0 && cart.restaurant ? `Your cart comes along: ${cart.items.join(", ")} from ${cart.restaurant.name}. ` : ""}
         Joining someone else’s order? Open the link they sent you. You don’t need an account.
       </p>
     </div>
   );
 }
 
-function Choice({ cart, title, start }: { cart: CartBrief; title: string; start?: boolean }) {
+function Choice({ cart, title, start, clearFirst }: { cart: CartBrief; title: string; start?: boolean; clearFirst?: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState<"genie" | "menu" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +90,7 @@ function Choice({ cart, title, start }: { cart: CartBrief; title: string; start?
     setBusy(how);
     setError(null);
     try {
+      if (clearFirst) await api("/api/cart", { method: "DELETE" });
       if (start) await api("/api/groups", { method: "POST", json: {} });
       // an old chat is about an old order; one that has this cart's bill stays open
       if (how === "genie" && start && !cart.items.length) forgetChat();
@@ -62,7 +111,7 @@ function Choice({ cart, title, start }: { cart: CartBrief; title: string; start?
             <path d="M14 20v-5M20 22v-9M26 24V11M32 21v-7" />
           </svg>
           <span className="mt-3 block text-xl font-extrabold">{busy === "genie" ? "Opening Genie…" : "Ask Genie"}</span>
-          <span className="mt-1 block text-sm">Say what everyone’s in the mood for. Genie finds the restaurant and builds the cart.</span>
+          <span className="mt-1 block text-sm">{cart.restaurant ? `Say what you’d like, and Genie adds it from ${cart.restaurant.name}.` : "Say what everyone’s in the mood for. Genie finds the restaurant and builds the cart."}</span>
         </button>
         <button type="button" disabled={busy !== null} onClick={() => void go("menu")} className="door door-menu">
           <svg viewBox="0 0 48 40" aria-hidden="true" className="h-12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -96,6 +145,11 @@ export function RunningGroup({ group, cart, friendsFood }: { group: OpenGroup; c
         <p className="text-sm font-semibold">Send this link to your friends</p>
         <CopyLink url={group.share_url} label="Group order link" />
       </div>
+      {cart.restaurant && (
+        <p className="mt-6 max-w-md text-sm text-ink-soft">
+          Everyone orders from {cart.restaurant.name}, {cart.items.length ? "because the cart has its food" : "because the group was started there"}. To change it, end this group order and start a new one.
+        </p>
+      )}
       <Choice cart={cart} title={cart.items.length ? "Add more food" : "Choose the food"} />
       <div className="mt-8 max-w-md space-y-5 border-t border-leaf-200 pt-6">
         <FriendsDietSwitch token={group.token} hostDiet={group.host_diet} on={group.friends_any_diet} onChange={() => router.refresh()} />

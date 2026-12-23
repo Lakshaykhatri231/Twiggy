@@ -23,7 +23,10 @@ import { namedAllergens, readAllergies } from "./allergy";
 import { readIntent, type IntentReading } from "./intent";
 import { readSearch, similarForGenie } from "./similar";
 import { extractTurnConstraints, isPlainYes, namesMeal, needsClarification, type Reply } from "./constraints";
-import { dishIdsIn, placeOrderGate, seenDishIds } from "./gates";
+import { clearCartGate, dishIdsIn, placeOrderGate, seenDishIds } from "./gates";
+import { tighten } from "../domain/guardrails";
+import { asksToClear, cartIsNew, cartMenu, headsUp } from "./continuing";
+import { openGroup } from "../domain/groups";
 import { readReply, type ReplyReading } from "./reply";
 import { buildInstructions } from "./prompt";
 import { llm, modelId, providerOptions } from "./model";
@@ -126,7 +129,7 @@ function addSide(stats: TurnStats, input: number, output: number) {
   stats.sideTokens.output += output;
 }
 
-function wrapTools(userId: string, raw: ToolSet, getState: () => GenieState, setState: (s: GenieState) => void, latestReply: Reply, mealNamed: boolean, seenDishes: Set<string>, emit: Emit, stats: TurnStats): ToolSet {
+function wrapTools(userId: string, raw: ToolSet, getState: () => GenieState, setState: (s: GenieState) => void, latestReply: Reply, clearing: { isGroupCart: boolean; saysYes: boolean }, mealNamed: boolean, seenDishes: Set<string>, emit: Emit, stats: TurnStats): ToolSet {
   const out: ToolSet = {};
   for (const [name, t] of Object.entries(raw)) {
     const exec = t.execute;
@@ -171,6 +174,10 @@ function wrapTools(userId: string, raw: ToolSet, getState: () => GenieState, set
             args.confirm_high_value = gate.confirmHighValue;
             result = (await exec(args, opts)) as McpResult;
           }
+        } else if (name === "clear_cart") {
+          const gate = clearCartGate(state, clearing.isGroupCart, clearing.saysYes);
+          if (!gate.allow) setState({ ...state, clearAskedTurn: state.turn });
+          result = gate.allow ? ((await exec(args, opts)) as McpResult) : gateError(gate.code, gate.message);
         } else if (name === "add_to_cart" && !seenDishes.has(String(args.dish_id))) {
           // The model sometimes invents a dish id instead of searching, and an invented id can be a real, wrong dish
           result = gateError("DISH_NOT_LOOKED_UP", `No tool has returned dish ${String(args.dish_id)} in this chat, so it was not added. Find the dish the user asked for with search_restaurants or get_menu, then add it with the id from the result.`);
@@ -279,7 +286,7 @@ export async function runGenieTurn(input: TurnInput) {
   ]);
   const covered = new Set([...profile.allergens, ...state.constraints.allergens, ...said.allergens]);
   const dishNames = [...new Set([...snap.dishById.values()].map((d) => d.name.split(" (")[0]))];
-  const [{ reply, ...replyUsage }, wanted, allergy] = await Promise.all([
+  const [{ reply: billReply, ...replyUsage }, wanted, allergy] = await Promise.all([
     reading,
     wanting,
     readAllergies(userText, namedAllergens(userText, dishNames).filter((a) => !covered.has(a))),
@@ -302,8 +309,20 @@ export async function runGenieTurn(input: TurnInput) {
   const language = input.language === "en" && (isHinglish(userText) || hasDevanagari(userText)) ? "hinglish" : (input.language ?? (hasDevanagari(userText) ? "hi" : undefined));
   // Agreeing to the bill is always acting, however the message was labelled. When the label could not be read,
   // a plain yes answers what Genie just asked; an order still needs a bill and a yes of its own.
-  const intent = reply === "affirmative" || (wanted.intent === "unsure" && isPlainYes(userText)) ? "act" : wanted.intent;
-  const instructions = buildInstructions(profile, state, cart, { clarifyReason, intent, billOutdated: Boolean(oldBill), usual, language, agreed: reply === "affirmative", now: input.now, cuisines });
+  // Dropping the cart is decided here too: the label called "start fresh" small talk. A group cart still needs a yes (clearCartGate).
+  const clearing = !cart.empty && (asksToClear(userText) || (state.clearAskedTurn === state.turn - 1 && isPlainYes(userText)));
+  // a yes to "end the group order?" is never a yes to a bill that is still on screen
+  const reply = clearing ? "other" : billReply;
+  const intent = clearing || reply === "affirmative" || (wanted.intent === "unsure" && isPlainYes(userText)) ? "act" : wanted.intent;
+  const continuing = cartIsNew(state, cart);
+  if (continuing) {
+    // no heads-up for "start fresh": carrying on is not what they want
+    const text = clearing ? null : headsUp(cart, intent, language ?? (isHinglish(userText) ? "hinglish" : "en"));
+    emit({ type: "data-continuing", id: "continuing", data: { cart_id: cart.cart_id, text } });
+    state = { ...state, cartSeen: { id: cart.cart_id, version: cart.version } };
+  }
+  const group = cart.is_group_cart ? await openGroup(input.userId) : null;
+  const instructions = buildInstructions(profile, state, cart, { continuing: continuing && !clearing ? cartMenu(snap.dishesByRestaurant.get(cart.restaurant!.id) ?? [], userText, tighten({ diet: profile.diet, allergens: profile.allergens }, { diet: state.constraints.diet, allergens: state.constraints.allergens })) : undefined, group, clarifyReason, intent, billOutdated: Boolean(oldBill), usual, language, agreed: reply === "affirmative", now: input.now, cuisines });
   const messages = [...answered(history), input.message].slice(-40);
   // The model reads Hindi script in Latin letters, like every rule here does. Azure's content filter refuses
   // some ordinary Hindi requests ("कुछ मीठा दिखाओ 300 रुपये तक") but not the same words in Latin letters.
@@ -318,7 +337,7 @@ export async function runGenieTurn(input: TurnInput) {
       clientName: "twiggy-genie",
     });
     const raw = (await mcp.tools()) as ToolSet;
-    tools = wrapTools(input.userId, raw, () => state, (s) => (state = s), reply, namesMeal(userText), seenDishIds(messages, instructions), emit, stats);
+    tools = wrapTools(input.userId, raw, () => state, (s) => (state = s), reply, { isGroupCart: cart.is_group_cart, saysYes: clearing }, namesMeal(userText), seenDishIds(messages, instructions), emit, stats);
   }
 
   // Unless the user asked for a change, this turn can't touch the cart, make a bill or order
@@ -334,7 +353,7 @@ export async function runGenieTurn(input: TurnInput) {
     stopWhen: isStepCount(MAX_STEPS),
     // the last step has to be words: a turn that only searched would leave the user without an answer
     // An outdated bill: make the new one first. Told only in words, the model kept trusting the old bill in the chat.
-    prepareStep: ({ stepNumber }) => (stepNumber === 0 && oldBill && usable.preview_order ? { toolChoice: { type: "tool", toolName: "preview_order" } } : stepNumber >= (intent === "act" ? MAX_STEPS : 5) - 1 ? { toolChoice: "none" } : undefined),
+    prepareStep: ({ stepNumber }) => (stepNumber === 0 && clearing && usable.clear_cart ? { toolChoice: { type: "tool", toolName: "clear_cart" } } : stepNumber === 0 && oldBill && usable.preview_order ? { toolChoice: { type: "tool", toolName: "preview_order" } } : stepNumber >= (intent === "act" ? MAX_STEPS : 5) - 1 ? { toolChoice: "none" } : undefined),
     temperature: 0.2,
     ...(language && language !== "hi" ? { experimental_transform: latinOnly() } : {}),
     providerOptions: providerOptions(),

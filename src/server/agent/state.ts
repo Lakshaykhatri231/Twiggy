@@ -17,6 +17,8 @@ export interface GenieState {
   lastPreview?: { id: string; total: number; highValue: boolean; overBudget: boolean; turn: number; restaurant: string };
   /** the cart as this chat last saw it; if it is different now, someone else changed it */
   cartSeen?: { id: string | null; version: number };
+  /** turn on which Genie was told to ask before ending a group order */
+  clearAskedTurn?: number;
   /** turn on which the gate asked for a second confirmation of a high-value / over-budget amount */
   reconfirmAskedTurn?: number;
   reconfirmForPreview?: string;

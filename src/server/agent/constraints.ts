@@ -219,13 +219,12 @@ export function needsClarification(text: string, ctx: ClarifyContext): string | 
   if (!ctx.hasHistory && ctx.cartEmpty && !namesDish && !(pastOrder && ctx.hasPastOrders) && REFERENTIAL_ONLY.test(t)) {
     return `The user said "${text.trim()}" but there is nothing in the conversation or cart it could refer to.`;
   }
-  if (!ctx.hasHistory) {
+  if (!ctx.hasHistory && pastOrder && !ctx.hasPastOrders) return "The user asked for their usual, but they have no past orders.";
+  // with food in the cart, "place it" or "who hasn't added food yet?" is about that order
+  if (!ctx.hasHistory && ctx.cartEmpty) {
     const tokens = t.split(/[^a-z]+/).filter(Boolean);
     const hasSignal = namesDish || pastOrder || tokens.some((w) => FOOD_SIGNALS.has(w) || FOOD_SIGNALS.has(w.replace(/s$/, ""))) || /\d/.test(t);
     if (!hasSignal) return `"${text.trim()}" doesn't say what kind of food the user wants.`;
-    if (pastOrder && !ctx.hasPastOrders) {
-      return "The user asked for their usual, but they have no past orders.";
-    }
   }
   return null;
 }

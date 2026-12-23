@@ -188,3 +188,13 @@ With the right bill on screen, a group host who said "place the group order" got
 **First try:** a paragraph explaining group orders. It made things worse (every group phrase tested was missed at least once).
 
 **Change:** the reader can now only pick from fixed labels (a schema), and is told the other names of a shared order. On 160 readings, half of a shared bill and half of an ordinary one, it got all of them right, with no message wrongly read as a yes. An answer that doesn't fit the labels is still never a yes.
+
+## 25. A cart Genie hadn't built itself (found while adding "Carry on with your order")
+
+Food can be added on the menu pages before Genie is opened. Trying that with live chats showed four problems:
+- "Place it" as a first message would have got "what kind of food do you want?", because it names no food.
+- "Add one vada pav" listed other restaurants, and after a first fix added Pani Puri once: the model picked the wrong id from a long menu.
+- "Start fresh" was labelled small talk, so Genie asked instead of clearing. For a group order it asked twice.
+- Genie offered to "remind Rohan", which it can't do.
+
+**Change:** with food in the cart, a first message is taken to be about that order. Code finds the dishes the user named on that restaurant's menu, checks them against their rules, and gives Genie those exact ids (`src/server/agent/continuing.ts`). "Start fresh" is decided in code, and a group cart is cleared only after the host was asked in the message before (`clearCartGate`). In the repeated runs after this, all 35 "add" chats added the right dish.

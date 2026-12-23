@@ -23,6 +23,19 @@ export function seenDishIds(messages: { parts: unknown[] }[], instructions: stri
   return new Set([...dishIdsIn(instructions), ...dishIdsIn(outputs)]);
 }
 
+/**
+ * Clearing a group cart throws away friends' food and closes their link. "Start fresh" is a wish, not yet an answer:
+ * the host is asked first, and only a yes, or saying it again, in the very next message clears it.
+ */
+export function clearCartGate(state: GenieState, isGroupCart: boolean, saysYes: boolean): GateResult {
+  if (!isGroupCart || (saysYes && state.clearAskedTurn === state.turn - 1)) return { allow: true, confirmHighValue: false };
+  return {
+    allow: false,
+    code: "USER_CONFIRMATION_REQUIRED",
+    message: "This is a group order. Clearing the cart removes everyone's dishes, friends' too, and closes the link they have. Nothing was cleared. Tell the user that and ask if they really want to end the group order, then wait for their reply.",
+  };
+}
+
 export function placeOrderGate(state: GenieState, confirmationId: string | undefined, latestReply: Reply): GateResult {
   const pv = state.lastPreview;
   const deny = (message: string, recordReconfirm = false): GateResult => ({ allow: false, code: "USER_CONFIRMATION_REQUIRED", message, recordReconfirm });

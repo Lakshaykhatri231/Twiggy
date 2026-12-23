@@ -74,7 +74,7 @@ export async function openGroup(hostId: string) {
   if (!cart?.groupId) return null;
   const [g] = await db.select().from(groupOrders).where(eq(groupOrders.id, cart.groupId));
   if (!g || g.expiresAt <= new Date()) return null;
-  const [members, host, snap] = await Promise.all([db.select().from(groupMembers).where(eq(groupMembers.groupId, g.id)), getProfile(hostId), catalog()]);
+  const [members, host, snap, lines] = await Promise.all([db.select().from(groupMembers).where(eq(groupMembers.groupId, g.id)), getProfile(hostId), catalog(), cartLines(cart.id)]);
   const r = cart.restaurantId ? snap.restaurantById.get(cart.restaurantId) : undefined;
   return {
     token: g.shareToken,
@@ -82,6 +82,8 @@ export async function openGroup(hostId: string) {
     host_diet: host.diet,
     friends_any_diet: g.friendsAnyDiet,
     friends: members.filter((m) => !m.isHost).map((m) => m.displayName),
+    /** joined, but nothing of theirs is in the cart yet */
+    waiting: members.filter((m) => !m.isHost && !lines.some((l) => l.memberId === m.id)).map((m) => m.displayName),
     restaurant: r ? { id: r.id, name: r.name } : null,
   };
 }

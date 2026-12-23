@@ -8,6 +8,7 @@ import { isLanguage, type Language } from "@/lib/language";
 import { rememberChat } from "@/lib/open-chat";
 import { GroupBanner } from "@/components/group/group-banner";
 import { GroupPanel, useOpenGroup, type OpenGroup } from "@/components/group/group-panel";
+import { CarryOn } from "./carry-on";
 import { KotChit, PreviewChit } from "./kot-chit";
 import { LiveOrder } from "./live-order";
 import { Markdown, pickText, type Pick } from "./markdown";
@@ -56,8 +57,6 @@ export interface GenieChatProps {
   initialCart: CartData;
   profile: ProfileView;
   firstName: string | null;
-  /** started in the browser after an earlier chat, so the cart from page load may be out of date */
-  refreshCart?: boolean;
   onNewChat: () => void;
 }
 
@@ -73,7 +72,6 @@ export function GenieChat({
   initialCart,
   profile,
   firstName,
-  refreshCart,
   onNewChat,
 }: GenieChatProps) {
   const [convId] = useState(() => conversationId ?? crypto.randomUUID());
@@ -123,9 +121,9 @@ export function GenieChat({
     },
     onFinish: ({ message }) => {
       if (!onPage.current) return;
-      const text = message.parts
-        .filter((p) => p.type === "text")
-        .map((p) => (p as { text: string }).text)
+      const text = (message.parts as AnyPart[])
+        .map((p) => (p.type === "text" ? (p as { text: string }).text : p.type === "data-continuing" ? (p.data as { text: string | null }).text : null))
+        .filter(Boolean)
         .join(" ");
       void speaker.speak(text);
       rememberChat(convId);
@@ -133,8 +131,8 @@ export function GenieChat({
   });
 
   useEffect(() => {
-    if (refreshCart) api<CartData>("/api/cart").then(setCart, () => {});
-  }, [refreshCart]);
+    void loadCart(); // it may have changed on a menu page since this page was made
+  }, []);
 
   useEffect(() => {
     if (conversationId) rememberChat(conversationId);
@@ -180,9 +178,15 @@ export function GenieChat({
       .catch(() => {});
   }, [initialMessages.length]);
 
+  // Food picked elsewhere, which no reply in this chat has mentioned or worked on
+  const cartIsNews = useMemo(
+    () => !cart.empty && cart.restaurant != null && !messages.some((m) => (m.parts as AnyPart[]).some((p) => ["data-continuing", "data-cart", "data-preview"].includes(p.type) && (p.data as { cart_id?: string }).cart_id === cart.cart_id)),
+    [cart, messages],
+  );
+
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages, status]);
+  }, [messages, status, cartIsNews]);
 
   // The newest preview card is the only one with live buttons, and only until an order follows it.
   const { activePreviewKey, activeBill, orders } = useMemo(() => {
@@ -282,8 +286,8 @@ export function GenieChat({
           </div>
         )}
         <div className="flex-1 space-y-6 py-6">
-          {group && <GroupBanner restaurant={group.restaurant} friends={group.friends} className={messages.length ? "lg:hidden" : ""} />}
-          {messages.length === 0 && (
+          {group && !(cartIsNews && messages.length === 0) && <GroupBanner restaurant={group.restaurant} friends={group.friends} className={messages.length ? "lg:hidden" : ""} />}
+          {messages.length === 0 && !cartIsNews && (
             <Welcome firstName={firstName} sugg={sugg} profile={profile} onPick={send} />
           )}
           {messages.map((m, mi) =>
@@ -310,6 +314,9 @@ export function GenieChat({
                 onPick={mi === messages.length - 1 && !busy ? (d, reply) => send(pickText(d, reply, lang)) : undefined}
               />
             ),
+          )}
+          {cartIsNews && !busy && (
+            <CarryOn cart={cart} friends={group?.friends ?? []} lang={lang} heading={messages.length ? "h2" : "h1"} onSend={send} onClear={emptyCart} />
           )}
           {(waiting || status === "submitted") && <p className="text-sm text-ink-soft live-dot">Genie is reading the menus…</p>}
           {error && (
@@ -545,6 +552,14 @@ function AssistantMessage({
             <div key={bi} className="text-[15px] leading-relaxed text-ink">
               <Markdown text={text} onPick={onPick && ((d) => onPick(d, text))} />
             </div>
+          ) : null;
+        }
+        if (p.type === "data-continuing") {
+          const { text } = p.data as { text: string | null };
+          return text ? (
+            <p key={bi} className="w-fit rounded-full border border-dashed border-leaf-700 px-3.5 py-1 text-sm">
+              {text}
+            </p>
           ) : null;
         }
         if (p.type === "data-preview") {

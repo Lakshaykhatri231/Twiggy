@@ -21,5 +21,5 @@ export function GenieSession(props: Omit<GenieChatProps, "onNewChat">) {
   }
 
   if (!restarts) return <GenieChat {...props} onNewChat={newChat} />;
-  return <GenieChat key={restarts} {...props} conversationId={null} initialMessages={[]} refreshCart onNewChat={newChat} />;
+  return <GenieChat key={restarts} {...props} conversationId={null} initialMessages={[]} onNewChat={newChat} />;
 }
