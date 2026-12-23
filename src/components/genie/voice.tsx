@@ -78,7 +78,7 @@ const MAX_MS = 25000;
 type MicState = "idle" | "listening" | "transcribing";
 
 /** Mic button: records until you stop talking, then transcribes on the server with Twiggy's menu as vocabulary. */
-export function VoiceInput({ lang, onStart, onFinal, disabled }: { lang: Language; onStart: () => void; onFinal: (t: string) => void; disabled?: boolean }) {
+export function VoiceInput({ lang, onStart, onListening, onFinal, disabled }: { lang: Language; /** the click itself */ onStart: () => void; /** the microphone is on */ onListening: () => void; onFinal: (t: string) => void; disabled?: boolean }) {
   const [state, setState] = useState<MicState>("idle");
   const [error, setError] = useState<string | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
@@ -153,6 +153,7 @@ export function VoiceInput({ lang, onStart, onFinal, disabled }: { lang: Languag
     recorder.current = mr;
     mr.start();
     setState("listening");
+    onListening();
   }
 
   const listening = state === "listening";
@@ -209,11 +210,14 @@ function speakWithBrowser(text: string, lang: Language, onDone: () => void) {
   });
 }
 
+const SILENT_KEY = "genie-voice-silent";
+
 export type SpeakerState = "idle" | "preparing" | "speaking";
 
 /** Reads Genie's replies aloud with the expressive server voice, streamed. */
 export function useSpeaker(lang: Language) {
   const [enabled, setEnabledState] = useState(false);
+  const enabledRef = useRef(false); // a reply can finish after the box was changed
   const [state, setState] = useState<SpeakerState>("idle");
   const ctxRef = useRef<AudioContext | null>(null);
   const current = useRef<AbortController | null>(null);
@@ -241,17 +245,30 @@ export function useSpeaker(lang: Language) {
     void ctxRef.current.resume();
   }, []);
 
+  const change = useCallback((on: boolean) => {
+    enabledRef.current = on;
+    setEnabledState(on);
+  }, []);
+
+  /** The checkbox. Switching it off is remembered, so using the mic doesn't switch it on again. */
   const setEnabled = useCallback(
     (on: boolean) => {
-      setEnabledState(on);
+      change(on);
+      if (on) localStorage.removeItem(SILENT_KEY);
+      else localStorage.setItem(SILENT_KEY, "1");
       if (on) unlock();
       else stop();
     },
-    [stop, unlock],
+    [change, stop, unlock],
   );
 
+  /** Someone who speaks to Genie hears it answer, unless they switched that off. */
+  const enableForMic = useCallback(() => {
+    if (!localStorage.getItem(SILENT_KEY)) change(true);
+  }, [change]);
+
   async function speak(text: string) {
-    if (!enabled || !text.trim()) return;
+    if (!enabledRef.current || !text.trim()) return;
     stop();
     const ctrl = new AbortController();
     current.current = ctrl;
@@ -312,5 +329,5 @@ export function useSpeaker(lang: Language) {
     }
   }
 
-  return { enabled, setEnabled, speak, stop, unlock, state };
+  return { enabled, setEnabled, enableForMic, speak, stop, unlock, state };
 }

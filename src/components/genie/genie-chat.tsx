@@ -214,7 +214,16 @@ export function GenieChat({
           }}
         >
           <div className="flex items-end gap-2">
-            <VoiceInput lang={lang} disabled={busy} onStart={speaker.stop} onFinal={send} />
+            <VoiceInput
+              lang={lang}
+              disabled={busy}
+              onStart={() => {
+                speaker.stop();
+                speaker.unlock(); // sound has to be allowed during the click
+              }}
+              onListening={speaker.enableForMic}
+              onFinal={send}
+            />
             <label className="sr-only" htmlFor="genie-input">
               Message Genie
             </label>
