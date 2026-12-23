@@ -1,21 +1,25 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { forgetChat } from "@/lib/open-chat";
 import { GenieChat, type GenieChatProps } from "./genie-chat";
 
-/**
- * Starts a new chat when the user opens /genie from inside a chat. The chat adds ?c=<id> to the URL without
- * a navigation, so Next.js treats a link back to /genie as the same page and would keep the old chat on screen.
- */
-export function GenieSession(props: GenieChatProps) {
-  const c = useSearchParams().get("c");
-  const [lastC, setLastC] = useState(c);
+/** Keeps the open chat until the user asks for a new one. The server picks it by ?c=<id> or the open-chat cookie. */
+export function GenieSession(props: Omit<GenieChatProps, "onNewChat">) {
   const [restarts, setRestarts] = useState(0);
-  if (c !== lastC) {
-    setLastC(c);
-    if (!c) setRestarts(restarts + 1);
+  const router = useRouter();
+
+  // The browser's Back button shows this page as it was first loaded, without the messages since then
+  // and with the old address. Ask the server for the current one; the page's key swaps the chat in if it differs.
+  useEffect(() => router.refresh(), [router]);
+
+  function newChat() {
+    forgetChat();
+    window.history.replaceState(null, "", "/genie");
+    setRestarts((n) => n + 1);
   }
-  if (!restarts) return <GenieChat {...props} />;
-  return <GenieChat key={restarts} {...props} conversationId={null} initialMessages={[]} refreshCart />;
+
+  if (!restarts) return <GenieChat {...props} onNewChat={newChat} />;
+  return <GenieChat key={restarts} {...props} conversationId={null} initialMessages={[]} refreshCart onNewChat={newChat} />;
 }

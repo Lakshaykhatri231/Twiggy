@@ -26,7 +26,9 @@ export function initialState(): GenieState {
 }
 
 export function parseState(raw: unknown): GenieState {
-  const s = (raw ?? {}) as Partial<GenieState>;
+  // pendingSince only marks a turn that is running (api/chat); the state saved at its end must not have it
+  const { pendingSince, ...s } = (raw ?? {}) as Partial<GenieState> & { pendingSince?: string };
+  void pendingSince;
   return {
     ...initialState(),
     ...s,

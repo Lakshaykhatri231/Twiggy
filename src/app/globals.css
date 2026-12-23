@@ -251,6 +251,59 @@ body {
     transition: none;
   }
 }
+/* New chat: a fresh kitchen ticket with a tear-off stub. Paper stays paper in dark mode, like the bill. */
+.ticket {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: #1b1b17;
+  font-family: var(--font-plex-mono), ui-monospace, monospace;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.1;
+  filter: drop-shadow(0 1px 0 rgba(16, 41, 31, 0.18)) drop-shadow(0 6px 8px rgba(16, 41, 31, 0.16));
+}
+.ticket-stub,
+.ticket-body {
+  display: flex;
+  align-items: center;
+  min-height: 2.25rem;
+  transition: transform 260ms cubic-bezier(0.2, 0.9, 0.25, 1.2);
+}
+.ticket-stub {
+  padding: 0 0.6rem;
+  border-radius: 0.45rem 0 0 0.45rem;
+  background: #f2b705;
+  transform-origin: 100% 0;
+}
+.ticket-body {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 0 0.9rem 0 0.8rem;
+  border-left: 2px dashed #b9b6a8;
+  /* scalloped right edge, where it was torn from the pad */
+  background: radial-gradient(circle at 100% 50%, transparent 3.5px, var(--paper) 4px) right / 100% 9px repeat-y;
+}
+.ticket-note {
+  font-size: 0.6875rem;
+  font-weight: 400;
+  color: #6b6a60;
+}
+.ticket:hover:enabled .ticket-stub,
+.ticket:focus-visible .ticket-stub {
+  transform: translate(-5px, 1px) rotate(-9deg);
+}
+.ticket:active:enabled .ticket-stub {
+  transform: translate(-10px, 5px) rotate(-22deg);
+}
+.ticket:disabled {
+  opacity: 0.55;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ticket-stub {
+    transition: none;
+  }
+}
 .leader {
   flex: 1;
   min-width: 1rem;

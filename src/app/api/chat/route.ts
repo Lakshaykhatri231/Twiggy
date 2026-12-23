@@ -1,10 +1,13 @@
-import { createUIMessageStream, createUIMessageStreamResponse, toUIMessageStream, type UIMessage } from "ai";
+import { eq } from "drizzle-orm";
+import { consumeStream, createUIMessageStream, createUIMessageStreamResponse, toUIMessageStream, type UIMessage } from "ai";
 import { z } from "zod";
 import { LANGUAGES } from "@/lib/language";
 import { rateLimit } from "@/server/auth/rate-limit";
 import { requireSession } from "@/server/auth/session";
 import { verifyToken } from "@/server/auth/tokens";
-import { costUsd, loadConversation, modelId, runGenieTurn } from "@/server/agent/genie";
+import { costUsd, loadConversation, modelId, runGenieTurn, textOf } from "@/server/agent/genie";
+import { db } from "@/server/db/client";
+import { conversations } from "@/server/db/schema";
 import { isTwiggyError, TwiggyError } from "@/server/domain/errors";
 import { assertSameOrigin } from "@/server/http/route";
 import { appUrl, errorResponse, readJson } from "@/server/http/respond";
@@ -55,6 +58,11 @@ export async function POST(req: Request) {
     // contains every part (text, tool calls, cart/preview/order cards), not just text.
     const convo = await loadConversation(userId, parsed.data.id);
     const original = [...((convo.messages as UIMessage[]) ?? []), message].slice(-40);
+    // Saved before the answer: someone who leaves the page meanwhile finds their message, and then the answer, on return
+    await db
+      .update(conversations)
+      .set({ messages: original, state: { ...convo.state, pendingSince: new Date().toISOString() }, title: convo.title ?? textOf(message).slice(0, 60), updatedAt: new Date() })
+      .where(eq(conversations.id, convo.id));
     let finalize: ((m: UIMessage[]) => Promise<unknown>) | undefined;
 
     const stream = createUIMessageStream({
@@ -91,10 +99,12 @@ export async function POST(req: Request) {
       onError: publicError,
       onEnd: async ({ messages }) => {
         // never let persistence failures tear down the response stream
-        await finalize?.(messages).catch((e) => console.error("[chat] persist failed", e));
+        if (finalize) await finalize(messages).catch((e) => console.error("[chat] persist failed", e));
+        else await db.update(conversations).set({ state: convo.state }).where(eq(conversations.id, convo.id)).catch(() => {});
       },
     });
-    return createUIMessageStreamResponse({ stream });
+    // consumeStream: the turn runs to its end, and is saved, even if the browser leaves
+    return createUIMessageStreamResponse({ stream, consumeSseStream: consumeStream });
   } catch (e) {
     return errorResponse(e);
   }

@@ -2,10 +2,10 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, rupees } from "@/lib/api";
 import { isLanguage, type Language } from "@/lib/language";
+import { rememberChat } from "@/lib/open-chat";
 import { KotChit, PreviewChit } from "./kot-chit";
 import { LiveOrder } from "./live-order";
 import { Markdown, pickText, type Pick } from "./markdown";
@@ -53,6 +53,13 @@ export interface GenieChatProps {
   firstName: string | null;
   /** started in the browser after an earlier chat, so the cart from page load may be out of date */
   refreshCart?: boolean;
+  onNewChat: () => void;
+}
+
+/** The limits said earlier in this chat; diet and allergies come from the profile, which may have changed since. */
+function lastConstraints(messages: UIMessage[], profile: ProfileView): ConstraintsData | null {
+  const part = messages.flatMap((m) => m.parts as AnyPart[]).findLast((p) => p.type === "data-constraints");
+  return part ? { ...(part.data as ConstraintsData), diet: profile.diet } : null;
 }
 
 export function GenieChat({
@@ -62,10 +69,11 @@ export function GenieChat({
   profile,
   firstName,
   refreshCart,
+  onNewChat,
 }: GenieChatProps) {
   const [convId] = useState(() => conversationId ?? crypto.randomUUID());
   const [cart, setCart] = useState<CartData>(initialCart);
-  const [constraints, setConstraints] = useState<ConstraintsData | null>(null);
+  const [constraints, setConstraints] = useState<ConstraintsData | null>(() => lastConstraints(initialMessages, profile));
   const [input, setInput] = useState("");
   const [lang, setLang] = useState<Language>("en");
   const [sugg, setSugg] = useState<Suggestions | null>(null);
@@ -82,7 +90,18 @@ export function GenieChat({
       }),
   );
 
-  const { messages, sendMessage, status, error, clearError } = useChat({
+  /** The user left while Genie was answering and is back: that answer is still being written on the server. */
+  const [waiting, setWaiting] = useState(initialMessages.at(-1)?.role === "user");
+  /** false once the user has moved to another page, where a finished answer must not speak or change the address */
+  const onPage = useRef(true);
+  useEffect(() => {
+    onPage.current = true;
+    return () => {
+      onPage.current = false;
+    };
+  }, []);
+
+  const { messages, setMessages, sendMessage, status, error, clearError } = useChat({
     id: convId,
     messages: initialMessages,
     transport,
@@ -91,12 +110,13 @@ export function GenieChat({
       if (part.type === "data-constraints") setConstraints(part.data as ConstraintsData);
     },
     onFinish: ({ message }) => {
+      if (!onPage.current) return;
       const text = message.parts
         .filter((p) => p.type === "text")
         .map((p) => (p as { text: string }).text)
         .join(" ");
       void speaker.speak(text);
-      if (!window.location.search.includes(convId)) window.history.replaceState(null, "", `/genie?c=${convId}`);
+      rememberChat(convId);
     },
   });
 
@@ -104,7 +124,25 @@ export function GenieChat({
     if (refreshCart) api<CartData>("/api/cart").then(setCart, () => {});
   }, [refreshCart]);
 
-  const busy = status === "submitted" || status === "streaming";
+  useEffect(() => {
+    if (conversationId) rememberChat(conversationId);
+  }, [conversationId]);
+
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setInterval(async () => {
+      const c = await api<{ messages: UIMessage[]; pending: boolean }>(`/api/conversations/${convId}`).catch(() => null);
+      if (!c || c.pending) return;
+      clearInterval(t);
+      setMessages(c.messages);
+      setConstraints(lastConstraints(c.messages, profile));
+      setWaiting(false);
+      api<CartData>("/api/cart").then(setCart, () => {});
+    }, 1000);
+    return () => clearInterval(t);
+  }, [waiting, convId, setMessages, profile]);
+
+  const busy = waiting || status === "submitted" || status === "streaming";
 
   useEffect(() => {
     const saved = localStorage.getItem(LANGUAGE_KEY);
@@ -147,16 +185,18 @@ export function GenieChat({
     setInput("");
     speaker.stop();
     if (speaker.enabled) speaker.unlock();
+    // at once, not when the answer is done: the user may leave the page before that
+    rememberChat(convId);
+    if (!window.location.search.includes(convId)) window.history.replaceState(null, "", `/genie?c=${convId}`);
     void sendMessage({ text: t }, { body: { language: lang } });
   }
 
-  const router = useRouter();
   const emptyCart = () => api<CartData>("/api/cart", { method: "DELETE" }).then(setCart, () => {});
   /** A new chat starts with an empty cart, unless friends have added their food to it. */
   async function newChat() {
     speaker.stop();
     if (!cart.empty && !cart.items.some((i) => i.added_by)) await emptyCart();
-    router.push("/genie");
+    onNewChat();
   }
 
   const rules = [
@@ -171,6 +211,15 @@ export function GenieChat({
   return (
     <main className="mx-auto w-full max-w-6xl flex-1 px-4 grid lg:grid-cols-[minmax(0,1fr)_340px] gap-8">
       <section className="flex min-h-[calc(100dvh-3.5rem)] flex-col" aria-label="Conversation with Genie">
+        {messages.length > 0 && (
+          <div className="sticky top-14 z-20 -mx-4 flex items-center gap-4 border-b border-dashed border-leaf-200 bg-leaf-50/95 px-4 py-2.5 backdrop-blur">
+            <p className="min-w-0 flex-1 truncate text-sm text-ink-soft">
+              <span className="sr-only">This chat: </span>
+              {(messages[0].parts as AnyPart[]).map((p) => (p.type === "text" ? (p as { text: string }).text : "")).join("")}
+            </p>
+            <NewChatTicket clearsCart={!cart.empty && !cart.items.some((i) => i.added_by)} disabled={busy} onClick={() => void newChat()} />
+          </div>
+        )}
         <div className="flex-1 space-y-6 py-6">
           {messages.length === 0 && (
             <Welcome firstName={firstName} sugg={sugg} profile={profile} onPick={send} />
@@ -197,7 +246,7 @@ export function GenieChat({
               />
             ),
           )}
-          {status === "submitted" && <p className="text-sm text-ink-soft live-dot">Genie is reading the menus…</p>}
+          {(waiting || status === "submitted") && <p className="text-sm text-ink-soft live-dot">Genie is reading the menus…</p>}
           {error && (
             <div role="alert" className="rounded-xl bg-mirch-50 px-4 py-3 text-sm text-mirch">
               {error.message || "Something went wrong."} Your cart is unchanged.
@@ -268,11 +317,6 @@ export function GenieChat({
                 <option value="hi">हिन्दी</option>
               </select>
             </label>
-            {messages.length > 0 && (
-              <button type="button" onClick={() => void newChat()} disabled={busy} className="underline disabled:opacity-50">
-                New chat
-              </button>
-            )}
             {speaker.state !== "idle" && (
               <button type="button" onClick={speaker.stop} className="underline">
                 {speaker.state === "preparing" ? "Genie is about to speak… Stop" : "Genie is speaking. Stop"}
@@ -341,6 +385,23 @@ export function GenieChat({
         </div>
       )}
     </main>
+  );
+}
+
+/** A fresh kitchen ticket: the turmeric stub tears off when you reach for it. */
+function NewChatTicket({ clearsCart, disabled, onClick }: { clearsCart: boolean; disabled: boolean; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} disabled={disabled} className="ticket">
+      <span className="ticket-stub" aria-hidden="true">
+        <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+          <path d="M8 3v10M3 8h10" />
+        </svg>
+      </span>
+      <span className="ticket-body">
+        New chat
+        {clearsCart && <span className="ticket-note"> clears cart</span>}
+      </span>
+    </button>
   );
 }
 
