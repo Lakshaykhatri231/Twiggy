@@ -18,7 +18,7 @@ import { etaMinutes, haversineKm } from "./eta";
 import { checkDish, DELIVERY_RADIUS_KM, tighten, type Constraints } from "./guardrails";
 import type { OrderRow } from "./orders";
 import { getProfile, profileConstraints } from "./profile";
-import { matchRestaurants, toDishLike, type Ctx } from "./search";
+import { matchRestaurants, spiceLabel, toDishLike, type Ctx } from "./search";
 
 export const MEAL_SLOTS = ["breakfast", "lunch", "snacks", "dinner", "late-night"] as const;
 export type MealSlot = (typeof MEAL_SLOTS)[number];
@@ -404,8 +404,10 @@ export async function getSuggestions(ctx: Ctx, limit = 5) {
       name: x.d.name,
       price: x.d.price,
       spice_level: x.d.spiceLevel,
+      spice_label: spiceLabel(x.d.spiceLevel),
       restaurant_id: r.id,
       restaurant_name: r.name,
+      restaurant_rating: r.rating,
       eta_minutes: x.eta,
     });
     if (picks.length >= limit) break;

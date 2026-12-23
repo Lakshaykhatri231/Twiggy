@@ -124,7 +124,7 @@ function restaurantNameTokens(r: RestaurantRow) {
 }
 
 /** Said in words here, because the model kept turning the number into wrong ones ("no spice" for level 1). */
-function spiceLabel(level: number): string | null {
+export function spiceLabel(level: number): string | null {
   return level >= 4 ? "very spicy" : level >= 2 ? "medium spicy" : null;
 }
 
