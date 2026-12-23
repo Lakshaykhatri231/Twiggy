@@ -235,11 +235,23 @@ export function GenieChat({
     void sendMessage({ text: t }, { body: { language: lang, bill: activeBill?.confirmation_id } });
   }
 
-  const emptyCart = () => api<CartData>("/api/cart", { method: "DELETE" }).then(setCart, () => {});
-  /** A new chat starts with an empty cart, unless friends have added their food to it. */
+  const emptyCart = () =>
+    api<CartData>("/api/cart", { method: "DELETE" }).then(
+      (c) => {
+        setCart(c);
+        setShare(null); // emptying the cart ends its group order
+      },
+      () => {},
+    );
+  /** Friends whose food is in the cart, while the host decides what a new chat does with it. */
+  const [friendsFood, setFriendsFood] = useState<string[] | null>(null);
+  /** A new chat starts with an empty cart. If friends have added food, the host decides. */
   async function newChat() {
     speaker.stop();
-    if (!cart.empty && !cart.items.some((i) => i.added_by)) await emptyCart();
+    const now = await api<CartData>("/api/cart").catch(() => cart); // a friend may have added something a moment ago
+    const friends = [...new Set(now.items.flatMap((i) => (i.added_by ? [i.added_by] : [])))];
+    if (friends.length) return setFriendsFood(friends);
+    if (!now.empty || now.is_group_cart) await emptyCart();
     onNewChat();
   }
 
@@ -262,6 +274,14 @@ export function GenieChat({
               {(messages[0].parts as AnyPart[]).map((p) => (p.type === "text" ? (p as { text: string }).text : "")).join("")}
             </p>
             <NewChatTicket clearsCart={!cart.empty && !cart.items.some((i) => i.added_by)} disabled={busy} onClick={() => void newChat()} />
+            {friendsFood && (
+              <FriendsFood
+                names={friendsFood}
+                onKeep={onNewChat}
+                onClear={() => void emptyCart().then(onNewChat)}
+                onCancel={() => setFriendsFood(null)}
+              />
+            )}
           </div>
         )}
         <div className="flex-1 space-y-6 py-6">
@@ -459,6 +479,33 @@ function NewChatTicket({ clearsCart, disabled, onClick }: { clearsCart: boolean;
         {clearsCart && <span className="ticket-note"> clears cart</span>}
       </span>
     </button>
+  );
+}
+
+/** New chat, but the cart also holds friends' food: never thrown away without asking. */
+function FriendsFood({ names, onKeep, onClear, onCancel }: { names: string[]; onKeep: () => void; onClear: () => void; onCancel: () => void }) {
+  const who = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)} have` : `${names[0]} has`;
+  return (
+    <div
+      role="dialog"
+      aria-label="Friends have food in this cart"
+      onKeyDown={(e) => e.key === "Escape" && onCancel()}
+      className="absolute right-4 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-leaf-200 bg-surface p-4 text-sm shadow-lg"
+    >
+      <p className="font-semibold">{who} food in this cart</p>
+      <p className="mt-1 text-ink-soft">Clearing it removes everyone’s dishes and closes the group link.</p>
+      <div className="mt-3 space-y-2">
+        <button type="button" autoFocus onClick={onKeep} className="w-full rounded-full bg-leaf-700 py-2 font-medium text-leaf-50 hover:bg-leaf-800">
+          Keep the group order
+        </button>
+        <button type="button" onClick={onClear} className="w-full rounded-full border border-mirch py-2 font-medium text-mirch hover:bg-mirch-50">
+          Clear it and start fresh
+        </button>
+        <button type="button" onClick={onCancel} className="w-full text-xs text-ink-soft underline">
+          Stay in this chat
+        </button>
+      </div>
+    </div>
   );
 }
 

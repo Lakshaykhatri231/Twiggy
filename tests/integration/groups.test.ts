@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { refreshBill } from "@/server/agent/live-bill";
 import { billChangedByOthers, initialState, previewState } from "@/server/agent/state";
 import { db } from "@/server/db/client";
-import { conversations } from "@/server/db/schema";
+import { conversations, groupOrders } from "@/server/db/schema";
 import { addToCart, clearCart, viewCart } from "@/server/domain/cart";
 import { cleanDisplayName, groupView, guestsHere, identify, joinGroup, memberAddItem, setFriendsAnyDiet, setGroupLock, startGroup } from "@/server/domain/groups";
 import { placeOrder, previewOrder, trackOrder } from "@/server/domain/orders";
@@ -125,6 +125,26 @@ describe("group orders", () => {
     const last = await previewOrder(ctx);
     const order = await placeOrder(ctx, { confirmation_id: last.confirmation_id, confirm_high_value: true });
     expect(order.order_id).toMatch(/^TWG-/);
+  });
+
+  it("emptying the cart ends the group: the next one starts without the old friends or the old link", async () => {
+    const { host, vegNoPeanut } = await hostWithCart();
+    const ctx = { userId: host.userId };
+    const { group: old } = await startGroup(host.userId);
+    const { member } = await joinGroup(old, { name: "Kirti", diet: "veg", allergens: [] });
+    await memberAddItem(old, member, { dish_id: vegNoPeanut.id });
+    expect((await clearCart(ctx)).is_group_cart).toBe(false);
+
+    await addToCart(ctx, { dish_id: vegNoPeanut.id }); // the host's next order
+    const [ended] = await db.select().from(groupOrders).where(eq(groupOrders.id, old.id));
+    const oldPage = await groupView(ended, member);
+    expect(oldPage).toMatchObject({ status: "expired", items: [], menu: [], total: 0 }); // sees nothing of it
+    await expectCode(memberAddItem(old, member, { dish_id: vegNoPeanut.id }), "GROUP_LOCKED"); // from a page still open
+    await expectCode(joinGroup(ended, { name: "Late", diet: "veg", allergens: [] }), "GROUP_LOCKED");
+
+    const { group: next, created } = await startGroup(host.userId);
+    expect(created && next.shareToken !== old.shareToken).toBe(true);
+    expect((await groupView(next, null)).members.map((m) => m.is_host)).toEqual([true]);
   });
 
   it("takes nobody for the guest who used this browser before", async () => {

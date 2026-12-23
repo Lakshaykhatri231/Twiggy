@@ -83,7 +83,7 @@ export async function identify(g: GroupRow, opts: { userId?: string | null; secr
 }
 
 function assertOpen(g: GroupRow) {
-  if (g.expiresAt < new Date()) throw new TwiggyError("GROUP_LOCKED", "This group order link has expired.");
+  if (g.expiresAt <= new Date()) throw new TwiggyError("GROUP_LOCKED", "This group order has ended. Ask the host for a new link.");
   if (g.status !== "open") throw new TwiggyError("GROUP_LOCKED", g.status === "ordered" ? "This group order has been placed." : "The host has locked this group order.");
 }
 
@@ -182,14 +182,15 @@ const DIET_WORD: Record<string, string> = { veg: "vegetarian", jain: "Jain", egg
 export const memberRules = (m: Pick<MemberRow, "diet" | "allergens">) => [DIET_WORD[m.diet], ...(m.allergens as string[]).map((a) => `no ${prettyAllergen(a)}`)].join(", ");
 
 export async function groupView(g: GroupRow, me: MemberRow | null) {
-  const [cart] = await db.select().from(carts).where(eq(carts.id, g.cartId));
+  const [row] = await db.select().from(carts).where(eq(carts.id, g.cartId));
+  const cart = row?.groupId === g.id ? row : undefined; // a closed group doesn't see what the host orders next
   const host = await getProfile(g.hostUserId);
   const lines = cart ? await cartLines(cart.id) : [];
   const view = await presentCart(host, cart, lines);
   const members = await db.select().from(groupMembers).where(eq(groupMembers.groupId, g.id));
   const hostMember = members.find((m) => m.isHost);
   const [order] = await db.select({ id: orders.id, status: orders.status }).from(orders).where(eq(orders.groupId, g.id)).limit(1);
-  const status = order ? "ordered" : g.expiresAt < new Date() ? "expired" : g.status;
+  const status = order ? "ordered" : g.expiresAt <= new Date() ? "expired" : g.status;
 
   const split = new Map<string, { name: string; amount: number; items: number }>();
   for (const l of lines) {

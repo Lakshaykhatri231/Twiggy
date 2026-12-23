@@ -81,12 +81,12 @@ export function GroupClient({ token, initial, loggedIn, guests }: { token: strin
             Order placed{v.order_id ? ` (${v.order_id})` : ""}. {v.me?.is_host && v.order_id ? <Link className="underline" href={`/orders/${v.order_id}`}>Track it</Link> : "The host can track it."}
           </p>
         )}
-        {v.status === "expired" && <p className="mt-6 rounded-xl bg-mirch-50 px-4 py-3 text-mirch">This group link has expired.</p>}
+        {v.status === "expired" && <p className="mt-6 rounded-xl bg-mirch-50 px-4 py-3 text-mirch">This group order has ended. Ask {v.host_name} for a new link.</p>}
         {v.status === "locked" && !v.me?.is_host && <p className="mt-6 rounded-xl bg-leaf-100 px-4 py-3">{v.host_name} has locked the order and is checking out.</p>}
 
         {!v.me && v.status === "open" && <JoinForm token={token} loggedIn={loggedIn} guests={here} busy={busy === "join"} onJoin={(b) => call("/join", b, "join")} onContinue={(id) => call(`?as=${id}`, null, "join", "GET")} />}
 
-        {v.me && v.status !== "ordered" && (
+        {v.me && v.status !== "ordered" && v.status !== "expired" && (
           <>
             {!v.me.is_host && (
               <p className="mt-6 text-sm">

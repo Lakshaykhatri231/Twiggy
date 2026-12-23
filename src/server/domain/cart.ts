@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { db, type Tx } from "../db/client";
-import { cartItems, carts, dishes, groupMembers } from "../db/schema";
+import { cartItems, carts, dishes, groupMembers, groupOrders } from "../db/schema";
 import { acceptingOrders, catalog, freshDish, type DishRow } from "./catalog";
 import {
   allergenWarnings,
@@ -310,13 +310,15 @@ export async function removeFromCart(ctx: Ctx, dishId: string) {
   return addToCart(ctx, { dish_id: dishId, quantity: 0, mode: "set" });
 }
 
+/** Empties the cart. A group order on it ends too: its link must not lead friends, or their names, into the next order. */
 export async function clearCart(ctx: Ctx) {
   return db.transaction(async (tx) => {
     const cart = await lockActiveCart(tx, ctx.userId);
     await tx.delete(cartItems).where(eq(cartItems.cartId, cart.id));
+    if (cart.groupId) await tx.update(groupOrders).set({ expiresAt: new Date() }).where(eq(groupOrders.id, cart.groupId));
     const [updated] = await tx
       .update(carts)
-      .set({ version: sql`${carts.version} + 1`, restaurantId: cart.groupId ? cart.restaurantId : null, updatedAt: new Date() })
+      .set({ version: sql`${carts.version} + 1`, restaurantId: null, groupId: null, updatedAt: new Date() })
       .where(eq(carts.id, cart.id))
       .returning();
     return presentCart(await getProfile(ctx.userId), updated, []);
