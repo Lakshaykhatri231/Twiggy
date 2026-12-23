@@ -14,11 +14,18 @@ export interface GroupViewData {
   items: { dish_id: string; name: string; quantity: number; line_total: number; added_by: string; mine: boolean }[];
   total: number;
   eta_minutes: number | null;
-  members: { name: string; is_host: boolean; rules: string }[];
-  split: { name: string; amount: number; items: number }[];
-  me: { name: string; is_host: boolean; rules: string | null } | null;
+  members: { id: string; name: string; is_host: boolean; rules: string }[];
+  split: { id: string; name: string; amount: number; items: number }[];
+  me: { id: string; name: string; is_host: boolean; is_guest: boolean; rules: string | null } | null;
   menu: { dish_id: string; name: string; price: number; veg_type: string; spice_level: number; safe: boolean; reason: string | null }[];
   rules_note: string;
+}
+
+/** Someone who joined earlier from this browser */
+interface Guest {
+  id: string;
+  name: string;
+  rules: string;
 }
 
 const DIETS = [
@@ -28,24 +35,29 @@ const DIETS = [
   { id: "nonveg", label: "Non-veg" },
 ];
 
-export function GroupClient({ token, initial, loggedIn }: { token: string; initial: GroupViewData; loggedIn: boolean }) {
+export function GroupClient({ token, initial, loggedIn, guests }: { token: string; initial: GroupViewData; loggedIn: boolean; guests: Guest[] }) {
   const [v, setV] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [here, setHere] = useState(guests);
+  const as = v.me?.id;
 
   useEffect(() => {
     if (v.status === "ordered" || v.status === "expired") return;
-    const es = new EventSource(`/api/groups/${token}/stream`);
+    const es = new EventSource(`/api/groups/${token}/stream${as ? `?as=${as}` : ""}`);
     es.addEventListener("group", (e) => setV(JSON.parse((e as MessageEvent).data) as GroupViewData));
     // No onerror: the server ends each connection after about 280 s, and EventSource then reconnects by itself.
     return () => es.close();
-  }, [token, v.status]);
+  }, [token, v.status, as]);
 
-  async function call(path: string, body: unknown, key: string) {
+  async function call(path: string, body: unknown, key: string, method: "POST" | "GET" = "POST") {
     setBusy(key);
     setError(null);
     try {
-      setV(await api<GroupViewData>(`/api/groups/${token}${path}`, { method: "POST", json: body }));
+      const next = await api<GroupViewData>(`/api/groups/${token}${path}`, method === "GET" ? {} : { method, json: body });
+      setV(next);
+      const me = next.me;
+      if (me?.is_guest) setHere((g) => (g.some((x) => x.id === me.id) ? g : [...g, { id: me.id, name: me.name, rules: me.rules ?? "" }]));
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "That didn’t work. Try again.");
     }
@@ -69,11 +81,21 @@ export function GroupClient({ token, initial, loggedIn }: { token: string; initi
         {v.status === "expired" && <p className="mt-6 rounded-xl bg-mirch-50 px-4 py-3 text-mirch">This group link has expired.</p>}
         {v.status === "locked" && !v.me?.is_host && <p className="mt-6 rounded-xl bg-leaf-100 px-4 py-3">{v.host_name} has locked the order and is checking out.</p>}
 
-        {!v.me && v.status === "open" && <JoinForm token={token} loggedIn={loggedIn} busy={busy === "join"} onJoin={(b) => call("/join", b, "join")} />}
+        {!v.me && v.status === "open" && <JoinForm token={token} loggedIn={loggedIn} guests={here} busy={busy === "join"} onJoin={(b) => call("/join", b, "join")} onContinue={(id) => call(`?as=${id}`, null, "join", "GET")} />}
 
         {v.me && v.status !== "ordered" && (
           <>
-            <h2 className="mt-8 text-lg font-bold">
+            {!v.me.is_host && (
+              <p className="mt-6 text-sm">
+                You’re adding food as <strong>{v.me.name}</strong>.{" "}
+                {v.me.is_guest && v.status === "open" && (
+                  <button type="button" onClick={() => setV({ ...v, me: null })} className="underline">
+                    Not {v.me.name}?
+                  </button>
+                )}
+              </p>
+            )}
+            <h2 className="mt-6 text-lg font-bold">
               Menu{v.me.rules ? <span className="font-normal text-sm text-ink-soft"> · showing what suits you ({v.me.rules})</span> : null}
             </h2>
             <ul className="mt-2 divide-y divide-leaf-200 border-y border-leaf-200">
@@ -88,7 +110,7 @@ export function GroupClient({ token, initial, loggedIn }: { token: string; initi
                   <button
                     type="button"
                     disabled={!d.safe || !editable || busy !== null}
-                    onClick={() => call("/items", { dish_id: d.dish_id, quantity: 1 }, d.dish_id)}
+                    onClick={() => call("/items", { dish_id: d.dish_id, quantity: 1, as }, d.dish_id)}
                     className="rounded-full border border-leaf-700 px-3 py-1 text-sm font-medium text-leaf-700 hover:bg-leaf-700 hover:text-leaf-50 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-leaf-700"
                   >
                     {busy === d.dish_id ? "…" : "Add"}
@@ -120,7 +142,7 @@ export function GroupClient({ token, initial, loggedIn }: { token: string; initi
                       <button
                         type="button"
                         aria-label={`Remove ${i.name}`}
-                        onClick={() => call("/items", { dish_id: i.dish_id, quantity: 0, mode: "set" }, `rm-${i.dish_id}`)}
+                        onClick={() => call("/items", { dish_id: i.dish_id, quantity: 0, mode: "set", as }, `rm-${i.dish_id}`)}
                         className="text-[#a3281f] hover:underline font-sans text-xs"
                       >
                         remove
@@ -141,7 +163,7 @@ export function GroupClient({ token, initial, loggedIn }: { token: string; initi
               <div className="chit-rule my-2" />
               <p className="text-[11px] text-[#6b6a60]">Split</p>
               {v.split.map((s) => (
-                <p key={s.name} className="flex justify-between">
+                <p key={s.id} className="flex justify-between">
                   <span>{s.name}</span>
                   <span className="tabular-nums">{rupees(s.amount)}</span>
                 </p>
@@ -173,7 +195,7 @@ export function GroupClient({ token, initial, loggedIn }: { token: string; initi
           <p className="text-sm font-semibold">Who’s in</p>
           <ul className="mt-1 text-sm text-ink-soft">
             {v.members.map((m) => (
-              <li key={m.name + m.rules}>
+              <li key={m.id}>
                 {m.name}
                 {m.is_host ? " (host)" : ""}: {m.rules}
               </li>
@@ -190,7 +212,22 @@ export function GroupClient({ token, initial, loggedIn }: { token: string; initi
   );
 }
 
-function JoinForm({ token, loggedIn, busy, onJoin }: { token: string; loggedIn: boolean; busy: boolean; onJoin: (b: unknown) => void }) {
+/** Asked every time the link is opened, so nobody orders with the diet and allergies of whoever used this browser before. */
+function JoinForm({
+  token,
+  loggedIn,
+  guests,
+  busy,
+  onJoin,
+  onContinue,
+}: {
+  token: string;
+  loggedIn: boolean;
+  guests: Guest[];
+  busy: boolean;
+  onJoin: (b: unknown) => void;
+  onContinue: (id: string) => void;
+}) {
   const [name, setName] = useState("");
   const [diet, setDiet] = useState("veg");
   const [allergens, setAllergens] = useState<string[]>([]);
@@ -213,7 +250,29 @@ function JoinForm({ token, loggedIn, busy, onJoin }: { token: string; loggedIn: 
         onJoin({ name, diet, allergens });
       }}
     >
-      <p className="font-semibold">Join to add your food</p>
+      <div>
+        <p className="font-semibold">Who’s adding food?</p>
+        <p className="text-sm text-ink-soft">You’ll only be able to add dishes that suit your diet and allergies.</p>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-leaf-100 px-4 py-3">
+        <p className="text-sm">Have a Twiggy account? Your diet and allergies come along.</p>
+        <Link href={`/login?next=${encodeURIComponent(`/g/${token}`)}`} className="rounded-full border border-leaf-700 px-4 py-1.5 text-sm font-medium text-leaf-700 hover:bg-leaf-700 hover:text-leaf-50">
+          Log in
+        </Link>
+      </div>
+      {guests.length > 0 && (
+        <div>
+          <p className="mb-1 text-sm font-medium">Added food from this browser before?</p>
+          <div className="flex flex-wrap gap-2">
+            {guests.map((g) => (
+              <button key={g.id} type="button" disabled={busy} onClick={() => onContinue(g.id)} className="rounded-full border border-leaf-200 px-4 py-1.5 text-sm hover:bg-leaf-100">
+                Continue as <strong>{g.name}</strong> <span className="text-ink-soft">({g.rules})</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {guests.length > 0 && <p className="text-sm font-medium">Someone new?</p>}
       <label className="block">
         <span className="block text-sm font-medium mb-1">Your name</span>
         <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={24} />
@@ -241,9 +300,6 @@ function JoinForm({ token, loggedIn, busy, onJoin }: { token: string; loggedIn: 
       <button type="submit" disabled={busy} className="rounded-full bg-haldi px-5 py-2 font-semibold text-[#1b1b17] hover:bg-haldi-deep disabled:opacity-50">
         {busy ? "Joining…" : "Join group order"}
       </button>
-      <p className="text-xs text-ink-soft">
-        Have a Twiggy account? <Link href={`/login?next=${encodeURIComponent(`/g/${token}`)}`} className="underline">Log in</Link> to use your saved profile.
-      </p>
     </form>
   );
 }

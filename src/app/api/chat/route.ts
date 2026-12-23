@@ -17,6 +17,7 @@ export const maxDuration = 60;
 const Body = z.object({
   id: z.string().max(64).optional(),
   language: z.enum(LANGUAGES).optional(),
+  bill: z.string().max(80).optional(),
   message: z.object({ id: z.string().max(100), role: z.literal("user"), parts: z.array(z.any()).max(10) }).passthrough(),
 });
 
@@ -69,7 +70,7 @@ export async function POST(req: Request) {
       originalMessages: original,
       execute: async ({ writer }) => {
         writer.write({ type: "start" });
-        const turn = await runGenieTurn({ userId, token, baseUrl, convo, message, language: parsed.data.language, emit: (part) => writer.write(part as never) });
+        const turn = await runGenieTurn({ userId, token, baseUrl, convo, message, language: parsed.data.language, billSeen: parsed.data.bill, emit: (part) => writer.write(part as never) });
         finalize = turn.finalize;
         writer.merge(
           toUIMessageStream({

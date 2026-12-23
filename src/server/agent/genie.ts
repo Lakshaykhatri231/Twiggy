@@ -27,7 +27,7 @@ import { dishIdsIn, placeOrderGate, seenDishIds } from "./gates";
 import { readReply, type ReplyReading } from "./reply";
 import { buildInstructions } from "./prompt";
 import { llm, modelId, providerOptions } from "./model";
-import { billChangedByOthers, mergeTurn, parseState, type GenieState } from "./state";
+import { billChangedByOthers, mergeTurn, parseState, previewState, type GenieState } from "./state";
 import { latinOnly } from "./latin-stream";
 import type { Language } from "@/lib/language";
 
@@ -208,19 +208,7 @@ function wrapTools(userId: string, raw: ToolSet, getState: () => GenieState, set
           if (typeof version === "number") setState({ ...getState(), cartSeen: { id: (sc.cart_id as string) ?? null, version } });
           if (["add_to_cart", "view_cart", "remove_from_cart", "clear_cart"].includes(name)) emit({ type: "data-cart", id: "cart", data: sc });
           if (name === "preview_order") {
-            setState({
-              ...getState(),
-              lastPreview: {
-                id: String(sc.confirmation_id),
-                total: Number(sc.total),
-                highValue: Boolean(sc.requires_high_value_confirmation),
-                overBudget: Boolean(sc.over_budget),
-                turn: getState().turn,
-                restaurant: String((sc.restaurant as { id?: string })?.id ?? ""),
-              },
-              reconfirmAskedTurn: undefined,
-              reconfirmForPreview: undefined,
-            });
+            setState({ ...getState(), ...previewState(sc, getState().turn) });
             emit({ type: "data-preview", id: "preview", data: sc });
           }
           if (name === "place_order") {
@@ -249,6 +237,8 @@ export interface TurnInput {
   message: UIMessage;
   /** the language the user picked in the UI; when absent Genie mirrors the message */
   language?: Language;
+  /** confirmation id of the bill on the user's screen when they sent the message */
+  billSeen?: string;
   /** pre-loaded conversation row (the chat route loads it to seed the UI stream) */
   convo?: Awaited<ReturnType<typeof loadConversation>>;
   emit?: Emit;
@@ -269,7 +259,9 @@ export async function runGenieTurn(input: TurnInput) {
   // A bill the cart has moved on from can't be agreed to. Dropping it here means one new bill and one yes,
   // instead of asking about the old one first; place_order would refuse the old one anyway.
   const cart = await viewCart({ userId: input.userId });
-  const oldBill = billChangedByOthers(state, cart);
+  // The same for a bill that isn't the one on the user's screen: their yes was about another one.
+  const otherBill = input.billSeen && state.lastPreview?.id !== input.billSeen ? state.lastPreview : undefined;
+  const oldBill = billChangedByOthers(state, cart) ?? otherBill;
   if (oldBill) state = { ...state, lastPreview: undefined, reconfirmAskedTurn: undefined, reconfirmForPreview: undefined };
   const said = extractTurnConstraints(userText);
   const lastAsked = history.findLast((m) => m.role === "assistant");

@@ -60,19 +60,25 @@ export async function findGroup(token: string) {
   return g;
 }
 
-/** Identify the caller: a logged-in member by user id, or a guest by their secret cookie. */
-export async function identify(g: GroupRow, opts: { userId?: string | null; secret?: string | null }): Promise<MemberRow | null> {
+/** The guests who joined from this browser: one for each secret in its cookie. */
+export async function guestsHere(g: GroupRow, secrets: string[]): Promise<MemberRow[]> {
+  if (!secrets.length) return [];
+  const hashes = secrets.map(hashToken);
   const members = await db.select().from(groupMembers).where(eq(groupMembers.groupId, g.id));
+  return members.filter((m) => m.memberSecretHash && hashes.some((h) => safeEqual(m.memberSecretHash!, h)));
+}
+
+/**
+ * Who is acting. A logged-in person is always themselves, with their own rules. A guest is only the one they said
+ * they are on this page (`as`), and only with that guest's secret: several people may use the same browser.
+ */
+export async function identify(g: GroupRow, opts: { userId?: string | null; secrets?: string[]; as?: string | null }): Promise<MemberRow | null> {
   if (opts.userId) {
-    const m = members.find((x) => x.userId === opts.userId);
-    if (m) return m;
+    const [m] = await db.select().from(groupMembers).where(and(eq(groupMembers.groupId, g.id), eq(groupMembers.userId, opts.userId)));
+    return m && (!opts.as || opts.as === m.id) ? m : null; // a page still open as a guest doesn't act for the account
   }
-  if (opts.secret) {
-    const h = hashToken(opts.secret);
-    const m = members.find((x) => x.memberSecretHash && safeEqual(x.memberSecretHash, h));
-    if (m) return m;
-  }
-  return null;
+  if (!opts.as) return null;
+  return (await guestsHere(g, opts.secrets ?? [])).find((m) => m.id === opts.as) ?? null;
 }
 
 function assertOpen(g: GroupRow) {
@@ -80,7 +86,7 @@ function assertOpen(g: GroupRow) {
   if (g.status !== "open") throw new TwiggyError("GROUP_LOCKED", g.status === "ordered" ? "This group order has been placed." : "The host has locked this group order.");
 }
 
-export async function joinGroup(g: GroupRow, input: { userId?: string | null; name?: string; diet?: string; allergens?: unknown }) {
+export async function joinGroup(g: GroupRow, input: { userId?: string | null; name?: string; diet?: string; allergens?: unknown }, here: MemberRow[] = []) {
   assertOpen(g);
   const existing = await identify(g, { userId: input.userId });
   if (existing) return { member: existing, secret: null as string | null };
@@ -104,6 +110,9 @@ export async function joinGroup(g: GroupRow, input: { userId?: string | null; na
     const n = normalizeAllergens(rawA);
     if (n.unknown.length) throw new TwiggyError("VALIDATION_ERROR", `Unknown allergen: ${n.unknown.join(", ")}.`);
     allergens = [...new Set([...n.allergens, ...d.impliedAllergens])] as Allergen[];
+    // the same person filling in the form again
+    const same = here.find((m) => m.displayName === name && m.diet === diet && [...m.allergens].sort().join() === [...allergens].sort().join());
+    if (same) return { member: same, secret: null };
   }
   const secret = input.userId ? null : `twg_g_${randomBytes(24).toString("base64url")}`;
   const [member] = await db
@@ -144,6 +153,7 @@ export async function setGroupLock(g: GroupRow, hostId: string, locked: boolean)
 }
 
 const DIET_WORD: Record<string, string> = { veg: "vegetarian", jain: "Jain", eggetarian: "eggetarian", nonveg: "eats everything" };
+export const memberRules = (m: Pick<MemberRow, "diet" | "allergens">) => [DIET_WORD[m.diet], ...(m.allergens as string[]).map((a) => `no ${prettyAllergen(a)}`)].join(", ");
 
 export async function groupView(g: GroupRow, me: MemberRow | null) {
   const [cart] = await db.select().from(carts).where(eq(carts.id, g.cartId));
@@ -200,13 +210,9 @@ export async function groupView(g: GroupRow, me: MemberRow | null) {
     total: view.total,
     eta_minutes: view.eta_minutes,
     version: view.version,
-    members: members.map((m) => ({
-      name: m.displayName,
-      is_host: m.isHost,
-      rules: [DIET_WORD[m.diet], ...(m.allergens as string[]).map((a) => `no ${prettyAllergen(a)}`)].join(", "),
-    })),
-    split: [...split.values()],
-    me: me ? { name: me.displayName, is_host: me.isHost, rules: me.isHost ? null : [DIET_WORD[me.diet], ...(me.allergens as string[]).map((a) => `no ${prettyAllergen(a)}`)].join(", ") } : null,
+    members: members.map((m) => ({ id: m.id, name: m.displayName, is_host: m.isHost, rules: memberRules(m) })),
+    split: [...split].map(([id, s]) => ({ id, ...s })),
+    me: me ? { id: me.id, name: me.displayName, is_host: me.isHost, is_guest: !me.userId, rules: me.isHost ? null : memberRules(me) } : null,
     menu,
     rules_note: `Everything in this order must suit ${hostMember?.displayName ?? "the host"} (${[DIET_WORD[host.diet], ...host.allergens.map((a) => `no ${prettyAllergen(a)}`)].join(", ")}) and the person adding it.`,
   };

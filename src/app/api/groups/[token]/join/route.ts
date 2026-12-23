@@ -9,12 +9,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
   try {
     assertSameOrigin(req);
     await rateLimit(`group-join:${clientIp(req)}`, 20, 60);
-    const { g, me, session } = await groupCaller((await params).token);
+    const { g, me, session, secrets, here } = await groupCaller((await params).token);
     if (me) return json(await groupView(g, me));
     const body = (await readJson(req)) as { name?: string; diet?: string; allergens?: unknown };
-    const { member, secret } = await joinGroup(g, { userId: session?.userId ?? null, ...body });
+    const { member, secret } = await joinGroup(g, { ...body, userId: session?.userId ?? null }, here);
     if (secret) {
-      (await cookies()).set(groupCookieName(g), secret, {
+      (await cookies()).set(groupCookieName(g), [...secrets, secret].join("."), {
         httpOnly: true,
         sameSite: "lax",
         secure: process.env.NODE_ENV === "production",

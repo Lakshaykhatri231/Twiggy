@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, rupees } from "@/lib/api";
 import { isLanguage, type Language } from "@/lib/language";
 import { rememberChat } from "@/lib/open-chat";
+import { CopyLink } from "@/components/copy-button";
 import { KotChit, PreviewChit } from "./kot-chit";
 import { LiveOrder } from "./live-order";
 import { Markdown, pickText, type Pick } from "./markdown";
@@ -44,6 +45,9 @@ type AnyPart = UIMessage["parts"][number] & { type: string; data?: unknown; tool
 function isToolPart(p: AnyPart) {
   return p.type === "dynamic-tool" || p.type.startsWith("tool-");
 }
+
+/** Whether the cart has changed since this bill was made. */
+const outdated = (p: PreviewData, cart: CartData) => p.cart_version != null && !cart.empty && (p.cart_id !== cart.cart_id || p.cart_version !== cart.version);
 
 export interface GenieChatProps {
   conversationId: string | null;
@@ -179,20 +183,43 @@ export function GenieChat({
   }, [messages, status]);
 
   // The newest preview card is the only one with live buttons, and only until an order follows it.
-  const { activePreviewKey, orders } = useMemo(() => {
+  const { activePreviewKey, activeBill, orders } = useMemo(() => {
     let active: string | null = null;
+    let bill: PreviewData | null = null;
     const os: OrderData[] = [];
     messages.forEach((m, mi) =>
       (m.parts as AnyPart[]).forEach((p, pi) => {
-        if (p.type === "data-preview") active = `${mi}:${pi}`;
+        if (p.type === "data-preview") {
+          active = `${mi}:${pi}`;
+          bill = p.data as PreviewData;
+        }
         if (p.type === "data-order") {
           active = null;
+          bill = null;
           os.push(p.data as OrderData);
         }
       }),
     );
-    return { activePreviewKey: active, orders: os };
+    return { activePreviewKey: active, activeBill: bill as PreviewData | null, orders: os };
   }, [messages]);
+
+  // A friend changed the cart: the server adds the new bill to this chat. Tried once for each change; when it
+  // can't (say, the total is over the limit set in this chat) the old bill offers "Get the new bill" instead.
+  const busyNow = useRef(busy);
+  useEffect(() => {
+    busyNow.current = busy;
+  }, [busy]);
+  const changedCart = !busy && activeBill && outdated(activeBill, cart) ? `${cart.cart_id}:${cart.version}` : null;
+  useEffect(() => {
+    if (!changedCart) return;
+    api<{ messages: UIMessage[] | null }>(`/api/conversations/${convId}/bill`, { method: "POST", json: { language: lang } }).then(
+      (r) => {
+        if (r.messages && !busyNow.current) setMessages(r.messages);
+      },
+      () => {},
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per cart change, not when the language is switched
+  }, [changedCart, convId, setMessages]);
 
   function send(text: string) {
     const t = text.trim();
@@ -204,7 +231,7 @@ export function GenieChat({
     // at once, not when the answer is done: the user may leave the page before that
     rememberChat(convId);
     if (!window.location.search.includes(convId)) window.history.replaceState(null, "", `/genie?c=${convId}`);
-    void sendMessage({ text: t }, { body: { language: lang } });
+    void sendMessage({ text: t }, { body: { language: lang, bill: activeBill?.confirmation_id } });
   }
 
   const emptyCart = () => api<CartData>("/api/cart", { method: "DELETE" }).then(setCart, () => {});
@@ -251,6 +278,7 @@ export function GenieChat({
               <AssistantMessage
                 key={m.id}
                 parts={m.parts as AnyPart[]}
+                billUpdate={Boolean((m.metadata as { bill_update?: boolean } | undefined)?.bill_update)}
                 mi={mi}
                 activePreviewKey={activePreviewKey}
                 onConfirm={(p) => send(p.requires_high_value_confirmation || p.over_budget ? `Yes, place it for ${rupees(p.total)}` : "Yes, place it")}
@@ -374,12 +402,7 @@ export function GenieChat({
             <div className="rounded-2xl border border-leaf-200 p-4 text-sm">
               <p className="font-semibold">Share this link with friends</p>
               <p className="mt-1 text-ink-soft">They add their own food. Everything has to suit you and them. Lock the order when everyone’s in.</p>
-              <div className="mt-2 flex gap-2">
-                <input readOnly value={share.url} className="min-w-0 flex-1 rounded-lg border border-leaf-200 bg-surface px-2 py-1 text-xs" onFocus={(e) => e.target.select()} aria-label="Group order link" />
-                <button type="button" onClick={() => navigator.clipboard.writeText(share.url!)} className="rounded-full bg-leaf-700 px-3 text-xs text-leaf-50">
-                  Copy
-                </button>
-              </div>
+              <CopyLink url={share.url} label="Group order link" />
               <a href={share.url} target="_blank" rel="noreferrer" className="mt-2 inline-block underline">
                 Open group page
               </a>
@@ -426,6 +449,7 @@ function NewChatTicket({ clearsCart, disabled, onClick }: { clearsCart: boolean;
 
 function AssistantMessage({
   parts,
+  billUpdate,
   mi,
   activePreviewKey,
   onConfirm,
@@ -435,6 +459,8 @@ function AssistantMessage({
   onNewBill,
 }: {
   parts: AnyPart[];
+  /** this bill appeared by itself, because a friend changed the cart */
+  billUpdate: boolean;
   mi: number;
   activePreviewKey: string | null;
   cart: CartData;
@@ -454,8 +480,6 @@ function AssistantMessage({
       else blocks.push({ kind: "tools", items: [{ p, pi }] });
     } else blocks.push({ kind: "part", items: [{ p, pi }] });
   });
-
-  const outdated = (p: PreviewData) => p.cart_version != null && !cart.empty && (p.cart_id !== cart.cart_id || p.cart_version !== cart.version);
 
   return (
     <div className="max-w-[92%] space-y-2">
@@ -479,7 +503,7 @@ function AssistantMessage({
           ) : null;
         }
         if (p.type === "data-preview") {
-          return <PreviewChit key={bi} preview={p.data as PreviewData} active={activePreviewKey === `${mi}:${pi}`} onConfirm={() => onConfirm(p.data as PreviewData)} onEdit={onEdit} onNewBill={outdated(p.data as PreviewData) ? onNewBill : undefined} />;
+          return <PreviewChit key={bi} appeared={billUpdate} preview={p.data as PreviewData} active={activePreviewKey === `${mi}:${pi}`} onConfirm={() => onConfirm(p.data as PreviewData)} onEdit={onEdit} onNewBill={outdated(p.data as PreviewData, cart) ? onNewBill : undefined} />;
         }
         if (p.type === "data-order") {
           return (

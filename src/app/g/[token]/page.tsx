@@ -4,7 +4,7 @@ import {
   type GroupViewData,
 } from "@/components/group/group-client";
 import { isTwiggyError } from "@/server/domain/errors";
-import { groupView } from "@/server/domain/groups";
+import { groupView, memberRules } from "@/server/domain/groups";
 import { groupCaller } from "@/server/http/group";
 
 export const metadata: Metadata = {
@@ -15,9 +15,10 @@ export const metadata: Metadata = {
 export default async function GroupPage({ params }: PageProps<"/g/[token]">) {
   const { token } = await params;
   const loaded = await groupCaller(token)
-    .then(async ({ g, me, session }) => ({
+    .then(async ({ g, me, session, here }) => ({
       view: await groupView(g, me),
       loggedIn: Boolean(session),
+      guests: here.map((m) => ({ id: m.id, name: m.displayName, rules: memberRules(m) })),
     }))
     .catch((e) => {
       if (isTwiggyError(e) && e.code === "NOT_FOUND") return null;
@@ -29,6 +30,7 @@ export default async function GroupPage({ params }: PageProps<"/g/[token]">) {
         token={token}
         initial={loaded.view as GroupViewData}
         loggedIn={loaded.loggedIn}
+        guests={loaded.guests}
       />
     );
   return (

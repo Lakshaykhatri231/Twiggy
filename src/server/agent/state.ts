@@ -38,6 +38,23 @@ export function parseState(raw: unknown): GenieState {
   };
 }
 
+/** What to remember about a bill the user is shown. */
+export function previewState(bill: Record<string, unknown>, turn: number): Pick<GenieState, "lastPreview" | "cartSeen" | "reconfirmAskedTurn" | "reconfirmForPreview"> {
+  return {
+    lastPreview: {
+      id: String(bill.confirmation_id),
+      total: Number(bill.total),
+      highValue: Boolean(bill.requires_high_value_confirmation),
+      overBudget: Boolean(bill.over_budget),
+      turn,
+      restaurant: String((bill.restaurant as { id?: string })?.id ?? ""),
+    },
+    cartSeen: { id: (bill.cart_id as string) ?? null, version: Number(bill.cart_version) },
+    reconfirmAskedTurn: undefined,
+    reconfirmForPreview: undefined,
+  };
+}
+
 /**
  * The last bill, when a friend in a group order (or another page) has changed the cart since this chat last saw it.
  * Not when Genie changed the cart itself, as in a swap: it knows about that, and may be waiting for a choice.

@@ -10,7 +10,7 @@ export const maxDuration = 300;
 
 export async function GET(req: Request, { params }: { params: Promise<{ token: string }> }) {
   try {
-    const { g, me } = await groupCaller((await params).token);
+    const { g, me } = await groupCaller((await params).token, new URL(req.url).searchParams.get("as"));
     const enc = new TextEncoder();
     let timer: ReturnType<typeof setInterval> | undefined;
     const stream = new ReadableStream({

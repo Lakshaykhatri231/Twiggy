@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { rupees } from "@/lib/api";
 import type { CartData, PreviewData } from "./types";
 
@@ -62,6 +63,7 @@ export function PreviewChit({
   onConfirm,
   onEdit,
   onNewBill,
+  appeared = false,
 }: {
   preview: PreviewData;
   active: boolean;
@@ -69,7 +71,15 @@ export function PreviewChit({
   onEdit: () => void;
   /** given when the cart has changed since this bill, which can then no longer be ordered from */
   onNewBill?: () => void;
+  /** it came up by itself: the button waits a moment, so a click meant for the bill before it can't agree to this one */
+  appeared?: boolean;
 }) {
+  const [ready, setReady] = useState(!appeared);
+  useEffect(() => {
+    const t = setTimeout(() => setReady(true), 1200);
+    return () => clearTimeout(t);
+  }, []);
+
   return (
     <div className="chit print-in mt-3 max-w-sm px-5 py-5 text-[13px] leading-6">
       <p className="font-semibold">Bill · {preview.restaurant.name}</p>
@@ -104,7 +114,7 @@ export function PreviewChit({
         </div>
       ) : active ? (
         <div className="mt-4 flex gap-2 font-sans">
-          <button type="button" onClick={onConfirm} className="flex-1 rounded-full bg-[#f2b705] py-2 font-semibold text-[#1b1b17] hover:bg-[#c99400]">
+          <button type="button" onClick={onConfirm} disabled={!ready} className="flex-1 rounded-full bg-[#f2b705] py-2 font-semibold text-[#1b1b17] hover:bg-[#c99400] disabled:opacity-50">
             Yes, place it
           </button>
           <button type="button" onClick={onEdit} className="rounded-full border border-[#b9b6a8] px-4 py-2 hover:bg-[#f1efe6]">
