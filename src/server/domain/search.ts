@@ -96,6 +96,12 @@ export function menuWords(snap: Awaited<ReturnType<typeof catalog>>): Set<string
   return words;
 }
 
+/** Words that match nothing Twiggy sells, not even with a spelling mistake. */
+function unmatchedWords(query: string, snap: Awaited<ReturnType<typeof catalog>>): string[] {
+  const vocab = vocabulary(snap);
+  return [...new Set(tokens(query))].filter((t) => !/^r?\d+$/.test(t) && !vocab.has(t) && !SPICY_WORDS.has(t) && !MILD_WORDS.has(t) && !SYNONYMS[t] && !closestMenuWords(t, vocab).length);
+}
+
 /** Keep only query terms that can match something; drop descriptors and filler. */
 function meaningfulGroups(query: string, snap: Awaited<ReturnType<typeof catalog>>): string[][] {
   const vocab = vocabulary(snap);
@@ -149,6 +155,8 @@ function unsafeNamedDishes(said: Set<string>, city: string, snap: Awaited<Return
 export interface SearchInput {
   query?: string;
   dish_query?: string;
+  /** Only these dishes, by menu name without the size. Set by our own code, not by tool callers. */
+  dish_names?: string[];
   cuisine?: string;
   city?: string;
   veg_only?: boolean;
@@ -194,7 +202,7 @@ function closestDishes(asked: string[][], cuisine: string | undefined, home: Pro
   const options = snap.restaurants
     .map((r) => ({ r, km: haversineKm(home.lat, home.lng, r.lat, r.lng) }))
     .filter(({ r, km }) => r.city === home.city && km <= DELIVERY_RADIUS_KM && acceptingOrders(r, now).accepting && (r.cuisine !== "Desserts" || cuisine?.startsWith("dessert")))
-    .flatMap(({ r, km }) => (snap.dishesByRestaurant.get(r.id) ?? []).filter((d) => checkDish(toDishLike(d), c).ok && matchesPreferences(toDishLike(d), c) && (c.maxEtaMinutes == null || etaMinutes(d.prepMinutes, km) <= c.maxEtaMinutes)).map((d) => ({ r, d, s: asked.length ? scoreTokens(asked, dishTokens(d, r)) : 0 })))
+    .flatMap(({ r, km }) => (snap.dishesByRestaurant.get(r.id) ?? []).filter((d) => checkDish(toDishLike(d), c).ok && matchesPreferences(toDishLike(d), c) && (c.maxEtaMinutes == null || etaMinutes(d.prepMinutes, km) <= c.maxEtaMinutes)).map((d) => ({ r, d, km, s: asked.length ? scoreTokens(asked, dishTokens(d, r)) : 0 })))
     .sort((a, b) => b.s - a.s || b.d.rating - a.d.rating);
   const seen = new Set<string>();
   return options
@@ -203,7 +211,7 @@ function closestDishes(asked: string[][], cuisine: string | undefined, home: Pro
       return !seen.has(base) && seen.add(base);
     })
     .slice(0, 3)
-    .map(({ r, d }) => ({ dish_id: d.id, name: d.name, price: d.price, restaurant_id: r.id, restaurant_name: r.name }));
+    .map(({ r, d, km }) => ({ dish_id: d.id, name: d.name, price: d.price, spice_label: spiceLabel(d.spiceLevel), restaurant_id: r.id, restaurant_name: r.name, restaurant_rating: r.rating, eta_minutes: etaMinutes(d.prepMinutes, km) }));
 }
 
 export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
@@ -232,6 +240,10 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
   const dishGroups = meaningfulGroups(input.dish_query ?? "", snap);
   const cuisine = input.cuisine?.toLowerCase().trim();
 
+  const unmatched = unmatchedWords(`${q} ${input.dish_query ?? ""}`, snap);
+  const wordsMatched = qGroups.length > 0 || dishGroups.length > 0 || Boolean(idMatch) || desc.minSpice != null || desc.maxSpice != null;
+  const wanted = input.dish_names && new Set(input.dish_names);
+
   // "dosa" asks for the dish, not for "Dosa Junction 97", which sells none. A number, or a word that no dish has, means a name.
   const asksForDish =
     qGroups.length > 0 &&
@@ -259,6 +271,7 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
     const matching = safe.filter((d) => {
       if (!matchesPreferences(toDishLike(d), c)) return false;
       if (c.maxEtaMinutes != null && etaMinutes(d.prepMinutes, distanceKm) > c.maxEtaMinutes) return false;
+      if (wanted && !wanted.has(d.name.split(" (")[0])) return false;
       if (dishGroups.length && scoreTokens(dishGroups, dishTokens(d, r)) < 0.99) return false;
       return true;
     });
@@ -366,6 +379,11 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
       notes.push(`No restaurant is named exactly "${q}". Closest name matches are listed; ask the user which one they meant before ordering.`);
     }
   }
+  if (unmatched.length) {
+    notes.push(
+      `No dish or restaurant on Twiggy matches ${unmatched.slice(0, 6).map((w) => `"${w.slice(0, 30)}"`).join(", ")}${wordsMatched ? "" : ", so these results are only what is available, not what was searched for"}. If that names a food, tell the user Twiggy doesn't have it before offering anything, and offer only dishes that are really similar.`,
+    );
+  }
   notes.push(...unsafeNamedDishes(new Set([...qGroups, ...dishGroups].map((g) => g[0])), profile.city, snap, c));
   const alternatives = results.length ? [] : closestDishes([...qGroups, ...dishGroups], cuisine, profile, snap, c, now);
   if (alternatives.length) notes.push(`Closest dishes Twiggy can deliver: ${alternatives.map((a) => `${a.name} ₹${a.price} from ${a.restaurant_name}`).join("; ")}. Offer these.`);
@@ -385,6 +403,8 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
       spice_range: c.minSpice != null || c.maxSpice != null ? [c.minSpice ?? 0, c.maxSpice ?? 5] : null,
     },
     total: results.length,
+    words_matched: wordsMatched,
+    unmatched_words: unmatched,
     results: results.slice(0, limit).map(({ _sortPrice, ...r }) => {
       void _sortPrice;
       return r;

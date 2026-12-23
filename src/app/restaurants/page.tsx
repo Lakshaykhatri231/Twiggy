@@ -5,7 +5,7 @@ import { ShopFront } from "@/components/shop/shop-front";
 import { Spice, VegMark } from "@/components/ui";
 import { readFilters } from "@/lib/search-filters";
 import { getProfile } from "@/server/domain/profile";
-import { searchRestaurants } from "@/server/domain/search";
+import { searchForPage, type PageSearch } from "@/server/agent/similar";
 import { requirePageSession } from "@/server/http/page";
 
 export const metadata: Metadata = { title: "Restaurants" };
@@ -15,7 +15,7 @@ export default async function RestaurantsPage({ searchParams }: PageProps<"/rest
   const sp = await searchParams;
   const filters = readFilters((k) => (typeof sp[k] === "string" ? sp[k] : undefined));
   const sort = filters.sort ?? (filters.query ? "relevance" : "eta");
-  const [profile, res] = await Promise.all([getProfile(s.userId), searchRestaurants({ userId: s.userId }, { ...filters, sort, limit: 20 })]);
+  const [profile, { match, found: res }] = await Promise.all([getProfile(s.userId), searchForPage({ userId: s.userId }, { ...filters, sort, limit: 20 })]);
   const filtered = !!(filters.cuisine || filters.veg_only || filters.max_price || filters.min_rating || filters.max_eta_minutes);
   // Search keeps a restaurant the user named even when the filters leave no dish in it (Genie explains why). A list shouldn't.
   const shown = filtered ? res.results.filter((r) => r.top_matches.length) : res.results;
@@ -24,15 +24,21 @@ export default async function RestaurantsPage({ searchParams }: PageProps<"/rest
     <main className="mx-auto w-full max-w-6xl px-4 py-8">
       <h1 className="text-3xl font-extrabold tracking-tight">Restaurants in {res.city}</h1>
       <FilterBar filters={filters} sort={sort} vegProfile={["veg", "jain"].includes(profile.diet)} active={filtered || !!filters.query} />
-      <p className="mt-3 text-sm text-ink-soft">
-        {shown.length} restaurant{shown.length === 1 ? "" : "s"}
-        {res.excluded_for_your_safety ? `. ${res.excluded_for_your_safety} dishes hidden because they don’t fit your diet or allergies${filters.veg_only ? ", or aren’t vegetarian" : ""}.` : "."}
-      </p>
-      {res.notes.map((n) => (
-        <p key={n} className="mt-2 text-sm text-ink-soft">
-          {n.replace(/ (Tell the user|Offer these).*$/, "").replace(/ask the user which one they meant before ordering\./, "")}
-        </p>
-      ))}
+      {match === "exact" && shown.length > 0 ? (
+        <>
+          <p className="mt-3 text-sm text-ink-soft">
+            {shown.length} restaurant{shown.length === 1 ? "" : "s"}
+            {res.excluded_for_your_safety ? `. ${res.excluded_for_your_safety} dishes hidden because they don’t fit your diet or allergies${filters.veg_only ? ", or aren’t vegetarian" : ""}.` : "."}
+          </p>
+          {res.notes.filter((n) => /is closed and not accepting|^No restaurant is named/.test(n)).map((n) => (
+            <p key={n} className="mt-2 text-sm text-ink-soft">
+              {n.replace(/ Tell the user.*$/, "").replace(/; ask the user.*$/, ".")}
+            </p>
+          ))}
+        </>
+      ) : (
+        <SearchMessage query={filters.query} match={match} dishes={[...new Set(shown.flatMap((r) => r.top_matches.map((d) => d.name.split(" (")[0])))]} />
+      )}
 
       <ul className="mt-6 grid gap-6 md:grid-cols-2">
         {shown.map((r) => (
@@ -87,5 +93,31 @@ export default async function RestaurantsPage({ searchParams }: PageProps<"/rest
         ))}
       </ul>
     </main>
+  );
+}
+
+/** Said plainly when the search has no exact match, so similar food never passes for what was asked. */
+function SearchMessage({ query, match, dishes }: { query?: string; match: PageSearch["match"]; dishes: string[] }) {
+  const title = !query
+    ? "No restaurant fits these filters."
+    : match === "unavailable" || match === "exact"
+      ? `Nothing for “${query}” fits your diet, allergies, area and filters right now.`
+      : dishes.length
+        ? `We don’t have “${query}” yet.`
+        : `We don’t have “${query}”, or anything close to it that suits you.`;
+  return (
+    <div role="status" className="mt-6">
+      <p className="text-xl font-bold tracking-tight">{title}</p>
+      {dishes.length > 0 ? (
+        <p className="mt-1 text-ink-soft">
+          If you’d like to explore something similar: {dishes.slice(0, 5).join(", ")}.
+        </p>
+      ) : (
+        <p className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-leaf-700">
+          <Link href="/restaurants" className="underline">See all restaurants</Link>
+          <Link href="/genie" className="underline">Ask Genie for ideas</Link>
+        </p>
+      )}
+    </div>
   );
 }

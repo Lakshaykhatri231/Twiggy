@@ -299,6 +299,26 @@ describe("search understands how people name dishes", () => {
       expect(r.results.length, q).toBeGreaterThan(0);
     }
   });
+  it.each(["sushi", "pesto pasta", "burger"])("says that '%s' is not sold instead of passing off the whole list as matches", async (query) => {
+    const u = await makeUser({ diet: "nonveg", allergens: [], city: "Bengaluru" });
+    for (const r of [await searchRestaurants(u, { query }), await searchRestaurants(u, { dish_query: query })]) {
+      expect(r.words_matched).toBe(false);
+      expect(r.unmatched_words).toEqual(query.split(" "));
+      expect(r.notes.join(" ")).toContain("doesn't have it");
+    }
+  });
+  it("names only the part that is not sold, and stays quiet for real dishes", async () => {
+    const u = await makeUser({ diet: "nonveg", allergens: [], city: "Bengaluru" });
+    expect((await searchRestaurants(u, { query: "paneer pizza" })).unmatched_words).toEqual(["pizza"]);
+    for (const query of ["masala dosa", "something spicy", "Dosa Junction 97"]) expect((await searchRestaurants(u, { query })).unmatched_words, query).toEqual([]);
+  });
+  it("still applies diet and allergens to similar dishes picked for a search", async () => {
+    const u = await makeUser({ diet: "veg", allergens: ["gluten"], city: "Bengaluru" });
+    expect((await searchRestaurants(u, { dish_names: ["Chicken Kathi Roll"] })).total).toBe(0);
+    const ok = await searchRestaurants(u, { dish_names: ["Rasmalai"] });
+    expect(ok.total).toBeGreaterThan(0);
+    for (const r of ok.results) for (const d of r.top_matches) expect(d.name).toMatch(/^Rasmalai/);
+  });
   it("offers the closest safe dishes, not desserts, when a dish isn't sold", async () => {
     const u = await makeUser({ diet: "veg", allergens: [], city: "Pune" });
     const r = await searchRestaurants(u, { dish_query: "paneer biryani", max_price: 400 });
