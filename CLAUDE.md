@@ -74,7 +74,7 @@ Hidden tests connect to the live `/mcp` and run 15 ordering tasks, including all
 
 - Three separate choices: English, Hinglish (Hindi in Latin letters, never Devanagari on screen) and Hindi (Devanagari). The choice is sent with each chat message as `language`; without it Genie mirrors the user.
 - Mic: the browser records and stops after a pause, then `/api/transcribe` uses `gemini-transcribe-1` with menu names as custom vocabulary. `en-IN` is used for Hinglish because it returns Latin letters. The browser's own recogniser is only a hidden backup.
-- Voice: `/api/speak` rewrites the reply as natural speech (fillers, mood), `faithful()` rejects any version that changes a price, number, dish or question, then Azure Speech streams PCM (`AZURE_SPEECH_VOICE`). Fallbacks: `VOICE_TTS_MODELS` on Gemini (free tier is only 10 requests a day per model), then the browser voice.
+- Voice: `/api/speak` rewrites the reply as natural speech (fillers, mood), `voice-problems.ts` puts an apology, problem and its reason first (Genie's own words if the rewrite drops them), `faithful()` rejects any version that changes a price, number, dish or question or says an order is placed when it isn't, then Azure Speech streams PCM (`AZURE_SPEECH_VOICE`). Fallbacks: `VOICE_TTS_MODELS` on Gemini (free tier is only 10 requests a day per model), then the browser voice.
 - With English selected, a Hinglish message still gets a Hinglish reply: `isHinglish()` decides that in code. Spoken Hinglish is written in mixed script for pronunciation; it is never shown.
 - In Gemini 3.8 speech models `text` is read verbatim. Style goes in the `speech_metadata` annotation, or it is spoken aloud.
 

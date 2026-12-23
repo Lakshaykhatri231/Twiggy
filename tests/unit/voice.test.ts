@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TextStreamPart, ToolSet } from "ai";
 import { latinOnly } from "@/server/agent/latin-stream";
-import { faithful, plainSpeech, shorten, ssml } from "@/server/agent/voice";
+import { faithful, plainSpeech, shorten, ssml, withoutPlaceNumbers } from "@/server/agent/voice";
 
 const DISHES = ["Kadai Paneer", "Chilli Paneer", "Dabeli"];
 const reply = "I found 1× Kadai Paneer from Tadka Cafe 73. Total ₹272, ETA about 28 minutes. Shall I place it?";
@@ -22,6 +22,21 @@ describe("faithful: the spoken version can't change facts", () => {
   });
   it("handles thousands separators", () => {
     expect(faithful("That's 2176 rupees, okay?", "Total ₹2,176. Confirm?", DISHES)).toBe(true);
+  });
+});
+
+describe("things that would mislead someone who only listens", () => {
+  const placed = "Aapka order place ho gaya! 1× Dabeli Sweet Corner 85 se, total ₹272.";
+  it("a restaurant's number is not a price", () => {
+    expect(faithful("Order place ho gaya! 1 Dabeli Sweet Corner se 85 rupees mein. Total 272 rupees.", placed, DISHES)).toBe(false);
+    expect(faithful("Order place ho gaya! 1 Dabeli Sweet Corner 85 se. Total 272 rupees.", placed, DISHES)).toBe(true);
+    expect(withoutPlaceNumbers(placed, ["Sweet Corner 85", "Sweet Corner 8"])).toContain("Sweet Corner se");
+    const two = "Dosa Junction 7 or Dosa Junction 97?";
+    expect(withoutPlaceNumbers(two, ["Dosa Junction 7", "Dosa Junction 97"])).toBe(two);
+  });
+  it("a bill is not an order yet", () => {
+    for (const said of ["I'm placing your order for Kadai Paneer, 272 rupees. Sounds good?", "Kadai Paneer, 272 rupees, आपका order place हो गया! Theek hai?"]) expect(faithful(said, reply, DISHES), said).toBe(false);
+    expect(faithful("Kadai Paneer for 272 rupees. Shall I place the order now?", reply, DISHES)).toBe(true);
   });
 });
 

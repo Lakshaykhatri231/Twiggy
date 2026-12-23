@@ -160,3 +160,9 @@ Found by hand while testing memory. The first version let a single order at this
 The usual order never carries an old address: it holds only dishes and quantities. But an address changed in Settings after the bill was ignored, so the order went to the address on the bill. And a cart filled in Bengaluru could still be billed after moving to Chennai: 288 km, 919 minutes, because distance was checked only when food was added.
 
 **Change:** `place_order` refuses a bill whose address is no longer the saved one (`ADDRESS_CHANGED_REPREVIEW`), so the user says yes to the right address. Distance is now checked when adding, at the bill and when ordering.
+
+## 21. The voice left out why an order failed (heard by a person using the app)
+
+Genie wrote "Sorry for the confusion! Pehle Delhi ka restaurant tha cart mein, isliye…" but only the good news after it was spoken. The rewrite for speech is kept short, and in 4 of 6 runs it dropped the reason. Testing the fix showed two more: "Sweet Corner 85" became "85 rupees", and a bill waiting for a yes was once spoken as "I'm placing your order".
+
+**Change:** the problem and its reason are written separately and code puts them first (`src/server/agent/voice-problems.ts`). If the spoken version loses the apology, city, dish, allergen, amount or kind of reason, the written sentences are read instead. `faithful()` now also rejects a price that isn't one and an order said to be placed when it isn't.
