@@ -1,11 +1,11 @@
 {
   "base_url": "http://localhost:3000",
-  "at": "2026-12-23T11:51:29.246Z",
+  "at": "2026-12-23T12:38:44.367Z",
   "passed": 51,
   "total": 51,
   "latency_ms": {
-    "p50": 11,
-    "p95": 59
+    "p50": 7,
+    "p95": 18
   },
   "checks": [
     {
@@ -141,7 +141,7 @@
     {
       "name": "place_order succeeds with a fresh valid id",
       "pass": true,
-      "detail": "TWG-EXBHCAQM"
+      "detail": "TWG-DFN7H9YL"
     },
     {
       "name": "delivery address is the profile address",

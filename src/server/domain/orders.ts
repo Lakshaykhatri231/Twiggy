@@ -155,6 +155,8 @@ export async function previewOrder(ctx: Ctx, opts: { extra?: Partial<Constraints
 
   return {
     confirmation_id: id,
+    cart_id: cart.id,
+    cart_version: cart.version,
     expires_at: expiresAt.toISOString(),
     expires_in_seconds: Math.round(PREVIEW_TTL_MS / 1000),
     restaurant: { id: restaurant.id, name: restaurant.name },

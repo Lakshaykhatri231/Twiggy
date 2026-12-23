@@ -16,7 +16,7 @@ const REPLY_IN: Record<Language, string> = {
 export interface CartBrief {
   empty: boolean;
   restaurant: { id: string; name: string } | null;
-  items: { dish_id: string; name: string; quantity: number; unit_price: number; spice_level?: number }[];
+  items: { dish_id: string; name: string; quantity: number; unit_price: number; spice_level?: number; added_by?: string }[];
   total: number;
 }
 
@@ -25,7 +25,7 @@ function istClock(now: Date) {
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")} IST`;
 }
 
-export function buildInstructions(p: Profile, state: GenieState, cart: CartBrief, opts: { clarifyReason?: string | null; usual?: string | null; language?: Language; agreed?: boolean; intent?: Intent; now?: Date; cuisines?: string[] } = {}) {
+export function buildInstructions(p: Profile, state: GenieState, cart: CartBrief, opts: { clarifyReason?: string | null; usual?: string | null; language?: Language; agreed?: boolean; billOutdated?: boolean; intent?: Intent; now?: Date; cuisines?: string[] } = {}) {
   const now = opts.now ?? new Date();
   const c = state.constraints;
   const allergens = [...new Set([...p.allergens, ...c.allergens])];
@@ -40,11 +40,13 @@ export function buildInstructions(p: Profile, state: GenieState, cart: CartBrief
 
   const cartLine = cart.empty
     ? "empty"
-    : `${cart.restaurant?.name} (${cart.restaurant?.id}): ${cart.items.map((i) => `${i.quantity}× ${i.name} [${i.dish_id}, ₹${i.unit_price}${i.spice_level != null ? `, spice ${i.spice_level}` : ""}]`).join("; ")} — total ₹${cart.total}`;
+    : `${cart.restaurant?.name} (${cart.restaurant?.id}): ${cart.items.map((i) => `${i.quantity}× ${i.name} [${i.dish_id}, ₹${i.unit_price}${i.spice_level != null ? `, spice ${i.spice_level}` : ""}${i.added_by ? `, added by ${i.added_by}` : ""}]`).join("; ")} — total ₹${cart.total}`;
 
   const preview = state.lastPreview
     ? `A preview (₹${state.lastPreview.total}${state.lastPreview.highValue ? ", above ₹2,000" : ""}) was shown to the user on turn ${state.lastPreview.turn}; this is turn ${state.turn}.${opts.agreed ? ` The user has just agreed to it: call place_order now with confirmation_id "${state.lastPreview.id}". Don't preview again or ask again first; if Twiggy refuses, do what its message says.` : ""}`
-    : "No order preview has been shown yet.";
+    : opts.billOutdated
+      ? "The bill shown earlier is no longer valid: the cart changed after it (friends may have added food). In this turn preview_order runs first: its result is the real cart, so ignore the older bill in the chat and don't add its dishes again. If the user agreed, asked to order or asked for the bill, show every item of the new bill, say that it changed, and ask once whether to place it. If they asked for a change, make it and preview again."
+      : "No order preview has been shown yet.";
 
   return `You are Genie, Twiggy's friendly food-ordering assistant in India. You order food for ${p.name} using the Twiggy tools.
 

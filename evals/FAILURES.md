@@ -172,3 +172,11 @@ Genie wrote "Sorry for the confusion! Pehle Delhi ka restaurant tha cart mein, i
 "What's good for a rainy evening?" on the welcome screen was answered with "which cuisine?", because no word in it counted as food. Suggestions also only knew the weather outside, not the weather the user named. Two ranking slips showed up while fixing it: a dish that fits both the weather and the time was ranked by its lower place, and a better restaurant rating counted against it.
 
 **Change:** weather words count as a food request, `get_suggestions` takes a named weather and meal (and never claims it is raining when it isn't), and both ranking slips are fixed.
+
+## 23. Group orders asked for "yes" twice, and the first fix broke swaps
+
+When a friend added a dish after the host saw the bill, Genie kept asking about the old bill, `place_order` refused it, and the host had to agree again. Nothing wrong was ever ordered.
+
+**First fix:** at the start of a message, compare the last bill with the cart, and if they differ, make a new bill first. The full eval then failed `mt-swap-less-spicy` (62/63): Genie had taken the old dish out itself and was waiting for a choice, but the check saw a changed cart and forced a bill on an empty one.
+
+**Change:** Genie remembers the cart as it last saw it, so only changes made by someone else (`billChangedByOthers()` in `agent/state.ts`) lead to a new bill first. The host's page also checks a group cart every 2.5 seconds, and an outdated bill can no longer be confirmed with its button.

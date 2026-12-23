@@ -24,8 +24,11 @@ export interface CartData {
 }
 export interface PreviewData {
   confirmation_id: string;
+  /** the cart this bill was made from; bills saved before this existed don't have it */
+  cart_id?: string;
+  cart_version?: number;
   restaurant: { id: string; name: string };
-  items: { dish_id: string; name: string; quantity: number; unit_price: number; line_total: number }[];
+  items: { dish_id: string; name: string; quantity: number; unit_price: number; line_total: number; added_by?: string | null }[];
   total: number;
   eta_minutes: number;
   deliver_to: string;

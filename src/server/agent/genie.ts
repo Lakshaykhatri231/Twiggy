@@ -27,7 +27,7 @@ import { dishIdsIn, placeOrderGate, seenDishIds } from "./gates";
 import { readReply, type ReplyReading } from "./reply";
 import { buildInstructions } from "./prompt";
 import { llm, modelId, providerOptions } from "./model";
-import { mergeTurn, parseState, type GenieState } from "./state";
+import { billChangedByOthers, mergeTurn, parseState, type GenieState } from "./state";
 import { latinOnly } from "./latin-stream";
 import type { Language } from "@/lib/language";
 
@@ -204,6 +204,8 @@ function wrapTools(userId: string, raw: ToolSet, getState: () => GenieState, set
 
         const sc = result.structuredContent;
         if (!result.isError && sc) {
+          const version = sc.cart_version ?? (name.includes("cart") ? sc.version : undefined);
+          if (typeof version === "number") setState({ ...getState(), cartSeen: { id: (sc.cart_id as string) ?? null, version } });
           if (["add_to_cart", "view_cart", "remove_from_cart", "clear_cart"].includes(name)) emit({ type: "data-cart", id: "cart", data: sc });
           if (name === "preview_order") {
             setState({
@@ -264,18 +266,22 @@ export async function runGenieTurn(input: TurnInput) {
 
   // ── understanding the turn ──
   let state = parseState(convo.state);
+  // A bill the cart has moved on from can't be agreed to. Dropping it here means one new bill and one yes,
+  // instead of asking about the old one first; place_order would refuse the old one anyway.
+  const cart = await viewCart({ userId: input.userId });
+  const oldBill = billChangedByOthers(state, cart);
+  if (oldBill) state = { ...state, lastPreview: undefined, reconfirmAskedTurn: undefined, reconfirmForPreview: undefined };
   const said = extractTurnConstraints(userText);
   const lastAsked = history.findLast((m) => m.role === "assistant");
   const lastText = lastAsked ? textOf(lastAsked) : "";
   const wanting: Promise<IntentReading> =
-    state.lastPreview && isPlainYes(userText, state.lastPreview.total) ? Promise.resolve({ intent: "act", inputTokens: 0, outputTokens: 0 }) : readIntent(userText, lastText);
+    (state.lastPreview ?? oldBill) && isPlainYes(userText, (state.lastPreview ?? oldBill)!.total) ? Promise.resolve({ intent: "act", inputTokens: 0, outputTokens: 0 }) : readIntent(userText, lastText);
   const reading: Promise<ReplyReading> = state.lastPreview
     ? readReply(userText, lastText, state.lastPreview.total)
     : Promise.resolve({ reply: "other", inputTokens: 0, outputTokens: 0 }); // no bill on screen, nothing to agree to
 
-  const [profile, cart, snap, pastOrders] = await Promise.all([
+  const [profile, snap, pastOrders] = await Promise.all([
     getProfile(input.userId),
-    viewCart({ userId: input.userId }),
     catalog(),
     db.select({ n: sql<number>`count(*)::int` }).from(orders).where(eq(orders.userId, input.userId)),
   ]);
@@ -305,7 +311,7 @@ export async function runGenieTurn(input: TurnInput) {
   // Agreeing to the bill is always acting, however the message was labelled. When the label could not be read,
   // a plain yes answers what Genie just asked; an order still needs a bill and a yes of its own.
   const intent = reply === "affirmative" || (wanted.intent === "unsure" && isPlainYes(userText)) ? "act" : wanted.intent;
-  const instructions = buildInstructions(profile, state, cart, { clarifyReason, intent, usual, language, agreed: reply === "affirmative", now: input.now, cuisines });
+  const instructions = buildInstructions(profile, state, cart, { clarifyReason, intent, billOutdated: Boolean(oldBill), usual, language, agreed: reply === "affirmative", now: input.now, cuisines });
   const messages = [...answered(history), input.message].slice(-40);
   // The model reads Hindi script in Latin letters, like every rule here does. Azure's content filter refuses
   // some ordinary Hindi requests ("कुछ मीठा दिखाओ 300 रुपये तक") but not the same words in Latin letters.
@@ -335,7 +341,8 @@ export async function runGenieTurn(input: TurnInput) {
     toolCallConcurrency: 1,
     stopWhen: isStepCount(MAX_STEPS),
     // the last step has to be words: a turn that only searched would leave the user without an answer
-    prepareStep: ({ stepNumber }) => (stepNumber >= (intent === "act" ? MAX_STEPS : 5) - 1 ? { toolChoice: "none" } : undefined),
+    // An outdated bill: make the new one first. Told only in words, the model kept trusting the old bill in the chat.
+    prepareStep: ({ stepNumber }) => (stepNumber === 0 && oldBill && usable.preview_order ? { toolChoice: { type: "tool", toolName: "preview_order" } } : stepNumber >= (intent === "act" ? MAX_STEPS : 5) - 1 ? { toolChoice: "none" } : undefined),
     temperature: 0.2,
     ...(language && language !== "hi" ? { experimental_transform: latinOnly() } : {}),
     providerOptions: providerOptions(),

@@ -15,6 +15,8 @@ export interface GenieState {
     partySize?: number;
   };
   lastPreview?: { id: string; total: number; highValue: boolean; overBudget: boolean; turn: number; restaurant: string };
+  /** the cart as this chat last saw it; if it is different now, someone else changed it */
+  cartSeen?: { id: string | null; version: number };
   /** turn on which the gate asked for a second confirmation of a high-value / over-budget amount */
   reconfirmAskedTurn?: number;
   reconfirmForPreview?: string;
@@ -34,6 +36,15 @@ export function parseState(raw: unknown): GenieState {
     ...s,
     constraints: { allergens: [], ...(s.constraints ?? {}) },
   };
+}
+
+/**
+ * The last bill, when a friend in a group order (or another page) has changed the cart since this chat last saw it.
+ * Not when Genie changed the cart itself, as in a swap: it knows about that, and may be waiting for a choice.
+ */
+export function billChangedByOthers(state: GenieState, cart: { empty: boolean; cart_id: string | null; version: number }): GenieState["lastPreview"] {
+  const seen = state.cartSeen;
+  return seen && !cart.empty && (seen.id !== cart.cart_id || seen.version !== cart.version) ? state.lastPreview : undefined;
 }
 
 /**

@@ -56,16 +56,30 @@ export function KotChit({ cart, onGroup, onEmpty }: { cart: CartData | null; onG
 }
 
 /** The bill Genie shows before ordering. Buttons send the user's own words; the server-side gate checks them. */
-export function PreviewChit({ preview, active, onConfirm, onEdit }: { preview: PreviewData; active: boolean; onConfirm: () => void; onEdit: () => void }) {
+export function PreviewChit({
+  preview,
+  active,
+  onConfirm,
+  onEdit,
+  onNewBill,
+}: {
+  preview: PreviewData;
+  active: boolean;
+  onConfirm: () => void;
+  onEdit: () => void;
+  /** given when the cart has changed since this bill, which can then no longer be ordered from */
+  onNewBill?: () => void;
+}) {
   return (
     <div className="chit print-in mt-3 max-w-sm px-5 py-5 text-[13px] leading-6">
       <p className="font-semibold">Bill · {preview.restaurant.name}</p>
       <div className="chit-rule my-2" />
       <ul>
         {preview.items.map((i) => (
-          <li key={i.dish_id} className="flex justify-between gap-3">
+          <li key={`${i.dish_id}-${i.added_by ?? ""}`} className="flex justify-between gap-3">
             <span>
               {i.quantity} × {i.name}
+              {i.added_by && <span className="block text-[11px] text-[#6b6a60]">added by {i.added_by}</span>}
             </span>
             <span className="tabular-nums">{i.line_total}</span>
           </li>
@@ -81,7 +95,14 @@ export function PreviewChit({ preview, active, onConfirm, onEdit }: { preview: P
       {!preview.requires_high_value_confirmation && preview.over_budget && (
         <p className="mt-2 text-[12px] text-[#a3281f]">Above your usual budget of {rupees(preview.default_budget)}: Genie will check once more.</p>
       )}
-      {active ? (
+      {active && onNewBill ? (
+        <div className="mt-4 font-sans">
+          <p className="text-[12px] text-[#a3281f]" role="status">Your cart has changed since this bill.</p>
+          <button type="button" onClick={onNewBill} className="mt-2 w-full rounded-full bg-[#f2b705] py-2 font-semibold text-[#1b1b17] hover:bg-[#c99400]">
+            Get the new bill
+          </button>
+        </div>
+      ) : active ? (
         <div className="mt-4 flex gap-2 font-sans">
           <button type="button" onClick={onConfirm} className="flex-1 rounded-full bg-[#f2b705] py-2 font-semibold text-[#1b1b17] hover:bg-[#c99400]">
             Yes, place it

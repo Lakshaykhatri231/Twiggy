@@ -78,6 +78,11 @@ export function GenieChat({
   const [lang, setLang] = useState<Language>("en");
   const [sugg, setSugg] = useState<Suggestions | null>(null);
   const [share, setShare] = useState<{ url?: string; error?: string } | null>(null);
+  const loadCart = () =>
+    api<CartData>("/api/cart").then(
+      (c) => setCart((old) => (old.cart_id === c.cart_id && old.version === c.version ? old : c)),
+      () => {},
+    );
   const speaker = useSpeaker(lang);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -107,6 +112,7 @@ export function GenieChat({
     transport,
     onData: (part) => {
       if (part.type === "data-cart") setCart(part.data as CartData);
+      if (part.type === "data-preview") void loadCart(); // the bill is made from the cart on the server, which may be newer than ours
       if (part.type === "data-constraints") setConstraints(part.data as ConstraintsData);
     },
     onFinish: ({ message }) => {
@@ -143,6 +149,16 @@ export function GenieChat({
   }, [waiting, convId, setMessages, profile]);
 
   const busy = waiting || status === "submitted" || status === "streaming";
+
+  // Friends add food to a group cart from their own phones
+  const watchCart = Boolean(cart.is_group_cart) && !busy;
+  useEffect(() => {
+    if (!watchCart) return;
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") void loadCart();
+    }, 2500);
+    return () => clearInterval(t);
+  }, [watchCart]);
 
   useEffect(() => {
     const saved = localStorage.getItem(LANGUAGE_KEY);
@@ -238,6 +254,8 @@ export function GenieChat({
                 mi={mi}
                 activePreviewKey={activePreviewKey}
                 onConfirm={(p) => send(p.requires_high_value_confirmation || p.over_budget ? `Yes, place it for ${rupees(p.total)}` : "Yes, place it")}
+                cart={cart}
+                onNewBill={() => send("Make the new bill")}
                 onEdit={() => {
                   setInput("Change: ");
                   inputRef.current?.focus();
@@ -346,6 +364,7 @@ export function GenieChat({
               try {
                 const r = await api<{ share_url: string }>("/api/groups", { method: "POST" });
                 setShare({ url: r.share_url });
+                void loadCart(); // now a group cart, so it is watched
               } catch (e) {
                 setShare({ error: e instanceof ApiError ? e.message : "Couldn’t start a group order." });
               }
@@ -412,10 +431,14 @@ function AssistantMessage({
   onConfirm,
   onEdit,
   onPick,
+  cart,
+  onNewBill,
 }: {
   parts: AnyPart[];
   mi: number;
   activePreviewKey: string | null;
+  cart: CartData;
+  onNewBill: () => void;
   onConfirm: (p: PreviewData) => void;
   onEdit: () => void;
   /** only on the latest reply, while Genie is free: older options may have changed */
@@ -431,6 +454,8 @@ function AssistantMessage({
       else blocks.push({ kind: "tools", items: [{ p, pi }] });
     } else blocks.push({ kind: "part", items: [{ p, pi }] });
   });
+
+  const outdated = (p: PreviewData) => p.cart_version != null && !cart.empty && (p.cart_id !== cart.cart_id || p.cart_version !== cart.version);
 
   return (
     <div className="max-w-[92%] space-y-2">
@@ -454,7 +479,7 @@ function AssistantMessage({
           ) : null;
         }
         if (p.type === "data-preview") {
-          return <PreviewChit key={bi} preview={p.data as PreviewData} active={activePreviewKey === `${mi}:${pi}`} onConfirm={() => onConfirm(p.data as PreviewData)} onEdit={onEdit} />;
+          return <PreviewChit key={bi} preview={p.data as PreviewData} active={activePreviewKey === `${mi}:${pi}`} onConfirm={() => onConfirm(p.data as PreviewData)} onEdit={onEdit} onNewBill={outdated(p.data as PreviewData) ? onNewBill : undefined} />;
         }
         if (p.type === "data-order") {
           return (
