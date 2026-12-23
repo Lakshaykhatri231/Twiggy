@@ -9,7 +9,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { db } from "../db/client";
+import { db, type Tx } from "../db/client";
 import { carts, orderEvents, orderPreviews, orders, type AddressSnapshot, type OrderItemSnapshot } from "../db/schema";
 import { acceptingOrders, catalog, freshRestaurant } from "./catalog";
 import { assertDelivers, cartHash, cartLines, getActiveCart, lockActiveCart, memberNames, type CartLine } from "./cart";
@@ -50,11 +50,11 @@ export function formatAddress(a: AddressSnapshot) {
 }
 
 /** Constraints each cart line must satisfy: owner's profile (+ extras) and, for group lines, that member's own profile. The host can lift their diet, never their allergens, for friends' lines. */
-async function lineConstraints(owner: Profile, lines: CartLine[], extra?: Partial<Constraints>) {
+async function lineConstraints(owner: Profile, lines: CartLine[], extra?: Partial<Constraints>, q: Pick<Tx, "select"> = db) {
   const ownerC = tighten(profileConstraints(owner), extra);
   const memberIds = [...new Set(lines.map((l) => l.memberId).filter(Boolean))] as string[];
   const members = memberIds.length
-    ? await db
+    ? await q
         .select({ id: groupMembers.id, diet: groupMembers.diet, allergens: groupMembers.allergens, anyDiet: groupOrders.friendsAnyDiet })
         .from(groupMembers)
         .innerJoin(groupOrders, eq(groupOrders.id, groupMembers.groupId))
@@ -67,8 +67,8 @@ async function lineConstraints(owner: Profile, lines: CartLine[], extra?: Partia
   };
 }
 
-async function assertLinesSafe(owner: Profile, lines: CartLine[], extra?: Partial<Constraints>) {
-  const cFor = await lineConstraints(owner, lines, extra);
+async function assertLinesSafe(owner: Profile, lines: CartLine[], extra?: Partial<Constraints>, q: Pick<Tx, "select"> = db) {
+  const cFor = await lineConstraints(owner, lines, extra, q);
   const problems = lines.flatMap((l) => checkDish(toDishLike(l.dish), cFor(l)).violations.map((v) => ({ dish_id: l.dish.id, ...v })));
   if (problems.length) {
     const allergen = problems.some((p) => p.code === "ALLERGEN_CONFLICT");
@@ -244,21 +244,21 @@ export async function placeOrder(
       });
     }
 
-    const restaurant = await freshRestaurant(preview.restaurantId);
+    const restaurant = await freshRestaurant(preview.restaurantId, tx);
     const status = restaurant ? acceptingOrders(restaurant, now) : { accepting: false, reason: "Restaurant not found." };
     if (!status.accepting) {
       throw new TwiggyError("RESTAURANT_CLOSED", status.reason!, { suggestions: ["Choose another restaurant."] });
     }
 
     // Profile may have changed since the preview: re-run the guardrails against the current profile.
-    const profile = await getProfile(ctx.userId);
+    const profile = await getProfile(ctx.userId, tx);
     assertDelivers(profile, restaurant!);
     if (!sameAddress(preview.address, addressOf(profile))) {
       throw new TwiggyError("ADDRESS_CHANGED_REPREVIEW", "The saved address changed after this bill was made. A new bill with the new address is needed before ordering.", {
         suggestions: ["Call preview_order again and show the user the updated summary with the new address."],
       });
     }
-    await assertLinesSafe(profile, lines, opts.extra);
+    await assertLinesSafe(profile, lines, opts.extra, tx);
 
     if (preview.highValue && input.confirm_high_value !== true) {
       throw new TwiggyError(

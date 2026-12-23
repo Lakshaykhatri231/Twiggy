@@ -7,7 +7,7 @@
  * `freshRestaurant`, so a stale cache can never let a closed restaurant take an order.
  */
 import { eq, inArray } from "drizzle-orm";
-import { db } from "../db/client";
+import { db, type Tx } from "../db/client";
 import { dishes, restaurants } from "../db/schema";
 import { MERCHANT_TEXT_NOTICE, sanitizeMerchantText } from "./sanitize";
 
@@ -47,7 +47,9 @@ async function load(): Promise<Snapshot> {
   };
 }
 
-export async function catalog(): Promise<Snapshot> {
+/** `inTx`: inside a transaction the copy loaded just before it will do; loading a new one there needs a second connection. */
+export async function catalog(inTx = false): Promise<Snapshot> {
+  if (snapshot && inTx) return snapshot;
   if (snapshot && Date.now() - snapshot.at < CATALOG_TTL_MS) return snapshot;
   if (!loading) {
     loading = load()
@@ -61,8 +63,8 @@ export function invalidateCatalog() {
   snapshot = null;
 }
 
-export async function freshRestaurant(id: string): Promise<RestaurantRow | undefined> {
-  const [r] = await db.select().from(restaurants).where(eq(restaurants.id, id)).limit(1);
+export async function freshRestaurant(id: string, q: Pick<Tx, "select"> = db): Promise<RestaurantRow | undefined> {
+  const [r] = await q.select().from(restaurants).where(eq(restaurants.id, id)).limit(1);
   return r;
 }
 
@@ -76,9 +78,9 @@ export async function freshDish(id: string): Promise<{ dish: DishRow; restaurant
   return rows[0];
 }
 
-export async function freshDishes(ids: string[]): Promise<Map<string, DishRow>> {
+export async function freshDishes(ids: string[], q: Pick<Tx, "select"> = db): Promise<Map<string, DishRow>> {
   if (!ids.length) return new Map();
-  const rows = await db.select().from(dishes).where(inArray(dishes.id, ids));
+  const rows = await q.select().from(dishes).where(inArray(dishes.id, ids));
   return new Map(rows.map((d) => [d.id, d]));
 }
 

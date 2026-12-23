@@ -79,9 +79,9 @@ export function cartHash(restaurantId: string | null, lines: CartLine[]): string
   return createHash("sha256").update(key).digest("hex").slice(0, 32);
 }
 
-export async function memberNames(cart: CartRow | undefined): Promise<Map<string, string>> {
+export async function memberNames(cart: CartRow | undefined, q: Pick<Tx, "select"> = db): Promise<Map<string, string>> {
   if (!cart?.groupId) return new Map();
-  const ms = await db.select().from(groupMembers).where(eq(groupMembers.groupId, cart.groupId));
+  const ms = await q.select().from(groupMembers).where(eq(groupMembers.groupId, cart.groupId));
   return new Map(ms.map((m) => [m.id, m.displayName]));
 }
 
@@ -100,10 +100,10 @@ export function assertDelivers(owner: Place, r: Place & { name: string }) {
   });
 }
 
-export async function presentCart(profile: Profile, cart: CartRow | undefined, lines: CartLine[]) {
-  const snap = await catalog();
+export async function presentCart(profile: Profile, cart: CartRow | undefined, lines: CartLine[], tx?: Tx) {
+  const snap = await catalog(Boolean(tx));
   const r = cart?.restaurantId ? snap.restaurantById.get(cart.restaurantId) : undefined;
-  const names = await memberNames(cart);
+  const names = await memberNames(cart, tx);
   const subtotal = lines.reduce((s, l) => s + l.dish.price * l.quantity, 0);
   const p = pricing(subtotal);
   const distanceKm = r ? haversineKm(profile.lat, profile.lng, r.lat, r.lng) : 0;
@@ -224,6 +224,7 @@ export async function addToCart(ctx: Ctx, input: AddInput, opts: AddOptions = {}
     }
   }
 
+  await catalog();
   return db.transaction(async (tx) => {
     const cart = await lockActiveCart(tx, ownerId);
     if (opts.expectGroupId) {
@@ -238,7 +239,7 @@ export async function addToCart(ctx: Ctx, input: AddInput, opts: AddOptions = {}
 
     if (!removing && cart.restaurantId && cart.restaurantId !== restaurant.id && lines.length) {
       if (!input.replace_cart) {
-        const snap = await catalog();
+        const snap = await catalog(true);
         const current = snap.restaurantById.get(cart.restaurantId);
         throw new TwiggyError(
           "CART_RESTAURANT_CONFLICT",
@@ -293,7 +294,7 @@ export async function addToCart(ctx: Ctx, input: AddInput, opts: AddOptions = {}
       })
       .where(eq(carts.id, cart.id))
       .returning();
-    const view = await presentCart(owner, updated, after);
+    const view = await presentCart(owner, updated, after, tx);
     return {
       ...view,
       change: {
@@ -312,6 +313,7 @@ export async function removeFromCart(ctx: Ctx, dishId: string) {
 
 /** Empties the cart. A group order on it ends too: its link must not lead friends, or their names, into the next order. */
 export async function clearCart(ctx: Ctx) {
+  await catalog();
   return db.transaction(async (tx) => {
     const cart = await lockActiveCart(tx, ctx.userId);
     await tx.delete(cartItems).where(eq(cartItems.cartId, cart.id));
@@ -321,7 +323,7 @@ export async function clearCart(ctx: Ctx) {
       .set({ version: sql`${carts.version} + 1`, restaurantId: null, groupId: null, updatedAt: new Date() })
       .where(eq(carts.id, cart.id))
       .returning();
-    return presentCart(await getProfile(ctx.userId), updated, []);
+    return presentCart(await getProfile(ctx.userId, tx), updated, [], tx);
   });
 }
 

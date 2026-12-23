@@ -198,3 +198,9 @@ Food can be added on the menu pages before Genie is opened. Trying that with liv
 - Genie offered to "remind Rohan", which it can't do.
 
 **Change:** with food in the cart, a first message is taken to be about that order. Code finds the dishes the user named on that restaurant's menu, checks them against their rules, and gives Genie those exact ids (`src/server/agent/continuing.ts`). "Start fresh" is decided in code, and a group cart is cleared only after the host was asked in the message before (`clearCartGate`). In the repeated runs after this, all 35 "add" chats added the right dish.
+
+## 26. Five people ordering at the same moment froze for 10 seconds (found by a test script that timed out)
+
+Placing an order, filling a group cart and clearing a cart each hold one database connection for their transaction, and some steps inside asked for a second one. With a pool of 5, five people at once each held one and waited for another, until all of them failed. Every test before this used the app a few people at a time.
+
+**Change:** everything inside a transaction now uses that transaction's connection. `tests/integration/concurrency.test.ts` has 12 people do all three at once; it failed before the fix.

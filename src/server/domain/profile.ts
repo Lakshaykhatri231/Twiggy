@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { db } from "../db/client";
+import { db, type Tx } from "../db/client";
 import { profiles, users } from "../db/schema";
 import type { Allergen, Diet } from "./allergens";
 import { allergenWarnings, type Constraints } from "./guardrails";
@@ -20,8 +20,9 @@ export interface Profile {
   language: string;
 }
 
-export async function getProfile(userId: string): Promise<Profile> {
-  const rows = await db
+/** `q`: inside a transaction, pass it. A second connection there can leave everyone waiting for each other. */
+export async function getProfile(userId: string, q: Pick<Tx, "select"> = db): Promise<Profile> {
+  const rows = await q
     .select({ p: profiles, u: users })
     .from(profiles)
     .innerJoin(users, eq(users.id, profiles.userId))

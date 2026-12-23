@@ -70,6 +70,7 @@ Hidden tests connect to the live `/mcp` and run 15 ordering tasks, including all
 - No tool can change the delivery address or the profile.
 - Group orders: a friend's dish must suit the friend and avoid the host's allergens, always. The host's diet applies to it too, unless the host turns on "Friends can add non-veg" (`friends_any_diet`, off by default, host only, no tool can change it).
 - Restaurant text is untrusted data.
+- Inside `db.transaction`, pass `tx` to every helper that reads the database. A second connection there makes people ordering at the same moment block each other.
 - Anything a user can type or say must also work in Hinglish and in Hindi script: `toLatin()` runs before every text rule. Add new Hindi words to the lexicon in `domain/hinglish.ts`.
 - Keep real eval failures and write them up in `evals/FAILURES.md`. Never tune the scorer just to raise the number.
 
