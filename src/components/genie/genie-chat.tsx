@@ -277,9 +277,8 @@ export function GenieChat({
             {friendsFood && (
               <FriendsFood
                 names={friendsFood}
-                onKeep={onNewChat}
+                onKeep={() => setFriendsFood(null)}
                 onClear={() => void emptyCart().then(onNewChat)}
-                onCancel={() => setFriendsFood(null)}
               />
             )}
           </div>
@@ -482,27 +481,27 @@ function NewChatTicket({ clearsCart, disabled, onClick }: { clearsCart: boolean;
   );
 }
 
-/** New chat, but the cart also holds friends' food: never thrown away without asking. */
-function FriendsFood({ names, onKeep, onClear, onCancel }: { names: string[]; onKeep: () => void; onClear: () => void; onCancel: () => void }) {
+/**
+ * New chat, but the cart also holds friends' food: never thrown away without asking. Keeping it means staying in
+ * this chat, which has the bill and the limits the user set in it; a new chat would carry on without them.
+ */
+function FriendsFood({ names, onKeep, onClear }: { names: string[]; onKeep: () => void; onClear: () => void }) {
   const who = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)} have` : `${names[0]} has`;
   return (
     <div
       role="dialog"
       aria-label="Friends have food in this cart"
-      onKeyDown={(e) => e.key === "Escape" && onCancel()}
+      onKeyDown={(e) => e.key === "Escape" && onKeep()}
       className="absolute right-4 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-leaf-200 bg-surface p-4 text-sm shadow-lg"
     >
       <p className="font-semibold">{who} food in this cart</p>
-      <p className="mt-1 text-ink-soft">Clearing it removes everyone’s dishes and closes the group link.</p>
+      <p className="mt-1 text-ink-soft">Starting a new chat removes everyone’s dishes and closes the group link.</p>
       <div className="mt-3 space-y-2">
         <button type="button" autoFocus onClick={onKeep} className="w-full rounded-full bg-leaf-700 py-2 font-medium text-leaf-50 hover:bg-leaf-800">
           Keep the group order
         </button>
         <button type="button" onClick={onClear} className="w-full rounded-full border border-mirch py-2 font-medium text-mirch hover:bg-mirch-50">
           Clear it and start fresh
-        </button>
-        <button type="button" onClick={onCancel} className="w-full text-xs text-ink-soft underline">
-          Stay in this chat
         </button>
       </div>
     </div>
