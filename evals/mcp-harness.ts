@@ -215,6 +215,11 @@ async function main() {
   check("get_order_history lists the order", hist.ok && (hist.data.orders as Json[]).some((o) => o.order_id === hpl.data.order_id));
   const usual = await call(helper, "get_usual");
   check("get_usual remembers the order", usual.ok && usual.data.has_history === true);
+  const from = (hpl.data.restaurant as Json).name;
+  const there = await call(helper, "get_usual", { restaurant: from });
+  check("get_usual works for one restaurant", there.ok && ((there.data.usual as Json)?.restaurant as Json)?.name === from);
+  const nowhere = await call(helper, "get_usual", { restaurant: "Zebra Palace" });
+  check("get_usual never offers another restaurant's usual", nowhere.ok && nowhere.data.usual === null);
   const sug = await call(helper, "get_suggestions", { limit: 3 });
   check("get_suggestions returns dishes", sug.ok && (sug.data.suggestions as Json[]).length > 0);
   await expectError(helper, "an unknown allergen is refused, not ignored", "add_to_cart", { dish_id: id, exclude_allergens: ["zzz"] }, "VALIDATION_ERROR");

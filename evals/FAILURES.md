@@ -142,3 +142,9 @@ The first full run with the intent reader gave 60/63, with no violations. In all
 Genie said burgers aren't sold, then listed Masala Dosa and Idli Sambar above Vada Pav: the leftover results were sorted by restaurant rating. On the Restaurants page, a user with a peanut allergy was told nothing was close, although Pav Bhaji was safe for them, and not why Vada Pav was missing.
 
 **Change:** Genie's search now uses the same similar-dish step as the page. Dishes come closest first, only from what this person can order, and dishes hidden for diet or allergens are named with the reason. If the check itself fails, the page says so instead of claiming there is nothing.
+
+## 18. "My usual from Urban Junction" answered with another restaurant
+
+Found by hand while checking the memory feature, not by the eval. `get_usual` took no restaurant, so someone whose favourite was Sweet Corner 85 was told "Your usual is Masala Dosa from Sweet Corner 85, not Urban Junction", although they had ordered from both.
+
+**Change:** `get_usual` takes a restaurant. Without one it returns the overall usual, from every past order; with one it uses only the orders from there. If they never ordered there it returns no usual, so another restaurant's can't be passed off as it, and if the name fits two places they ordered from, Genie asks. A dish counts as usual only if it is in at least half of those orders. Chat allergies and diet are applied to the answer too.

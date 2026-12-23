@@ -16,6 +16,8 @@ const DEVANAGARI_RUN = /[\u0900-\u097F\u200C\u200D]+/g;
 export const hasDevanagari = (s: string) => DEVANAGARI.test(s);
 
 const LEXICON_SOURCE: Record<string, string> = {
+  // restaurant names
+  "अर्बन": "urban", "जंक्शन": "junction", "कॉर्नर": "corner", "कार्नर": "corner", "स्वीट": "sweet", "कैफे": "cafe", "कैफ़े": "cafe", "किचन": "kitchen", "एक्सप्रेस": "express", "हाउस": "house", "पॉइंट": "point", "प्वाइंट": "point", "दरबार": "darbar", "हब": "hub", "कोस्टल": "coastal", "स्पाइस": "spice", "रॉयल": "royal", "ड्रैगन": "dragon", "ग्रीन": "green", "तड़का": "tadka", "ग्रिल": "grill", "टिफिन": "tiffin", "टिफ़िन": "tiffin", "यूजुअल": "usual", "यूज़ुअल": "usual",
   // yes / no / ordering
   "हाँ": "haan", "हां": "haan", "हा": "haan", "जी": "ji", "नहीं": "nahi", "नही": "nahi", "ना": "na", "मत": "mat", "रुको": "ruko", "ठीक": "theek",
   "है": "hai", "हैं": "hain", "हूँ": "hoon", "हूं": "hoon", "कर": "kar", "करो": "karo", "करूँ": "karoon", "करूं": "karoon", "दो": "do", "दूँ": "doon", "दूं": "doon", "दे": "de",

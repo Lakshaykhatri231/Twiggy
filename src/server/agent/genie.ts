@@ -140,12 +140,12 @@ function wrapTools(userId: string, raw: ToolSet, getState: () => GenieState, set
         const args = { ...((input ?? {}) as Record<string, unknown>) };
 
         // Inject conversation constraints (Twiggy re-validates them; they can only tighten).
-        if (["search_restaurants", "get_menu", "add_to_cart", "preview_order"].includes(name) && c.allergens.length) {
+        if (["search_restaurants", "get_menu", "get_usual", "add_to_cart", "preview_order"].includes(name) && c.allergens.length) {
           const given = Array.isArray(args.exclude_allergens) ? (args.exclude_allergens as string[]) : [];
           args.exclude_allergens = [...new Set([...given, ...c.allergens])];
         }
+        if (["get_usual", "add_to_cart", "preview_order"].includes(name) && c.diet && c.diet !== "nonveg") args.stricter_diet = c.diet;
         if (["add_to_cart", "preview_order"].includes(name)) {
-          if (c.diet && c.diet !== "nonveg") args.stricter_diet = c.diet;
           // The hard cap is only what the user stated in this chat (tracked in code from their own words).
           // The model can't invent one, e.g. from the profile's usual budget, which is soft: going over it
           // is allowed and Twiggy asks the user to confirm that amount.

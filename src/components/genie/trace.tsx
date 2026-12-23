@@ -79,7 +79,11 @@ function describe(name: string, input: Record<string, unknown>, r: ReturnType<ty
     case "cancel_order":
       return { text: `Cancelled ${d.order_id}` };
     case "get_usual":
-      return { text: "Looked up your usual order" };
+      {
+      const u = d.usual as { restaurant?: { name?: string } } | null;
+      if (d.scope !== "restaurant") return { text: "Looked up your overall usual" };
+      return { text: u?.restaurant?.name ? `Looked up your usual from ${u.restaurant.name}` : "No usual from there in your past orders" };
+    }
     case "get_suggestions":
       return { text: "Checked what’s good right now" };
     case "get_profile":

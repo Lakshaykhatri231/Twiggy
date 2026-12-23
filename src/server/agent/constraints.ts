@@ -185,7 +185,7 @@ const FOOD_SIGNALS = new Set(
     "spicy mild sweet dessert desserts biryani paneer chicken mutton fish prawn veg vegetarian jain vegan egg dosa idli pizza burger " +
     "noodles rice curry thali chaat snack snacks breakfast lunch dinner brunch hungry khana bhook nashta meal food order eat " +
     "chinese indian south north healthy salad seafood street dal roti naan paratha sabzi kebab roll soup light heavy " +
-    "usual same again repeat last time favourite favorite recommend suggest menu restaurant cart track cancel status " +
+    "usual hamesha same again repeat last time favourite favorite recommend suggest menu restaurant cart track cancel status " +
     "teekha tikha chatpata mithai meetha khichdi upma vada pav bhaji chole bhature manchurian schezwan biryani gulab jamun rasmalai " +
     "custard brownie chikki pulao roll wrap bowl"
   ).split(" "),
@@ -216,7 +216,7 @@ export function needsClarification(text: string, ctx: ClarifyContext): string | 
     const tokens = t.split(/[^a-z]+/).filter(Boolean);
     const hasSignal = namesDish || tokens.some((w) => FOOD_SIGNALS.has(w) || FOOD_SIGNALS.has(w.replace(/s$/, ""))) || /\d/.test(t);
     if (!hasSignal) return `"${text.trim()}" doesn't say what kind of food the user wants.`;
-    if (/\b(usual|same as last time|last time|repeat)\b/.test(t) && !ctx.hasPastOrders) {
+    if (/\b(usual|hamesha|same as last time|last time|repeat)\b/.test(t) && !ctx.hasPastOrders) {
       return "The user asked for their usual, but they have no past orders.";
     }
   }

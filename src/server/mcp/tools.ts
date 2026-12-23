@@ -385,12 +385,17 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
     "get_usual",
     {
       title: "User's usual order",
-      description: "Preference memory: the user's most-ordered restaurant and dishes (for this time of day when possible) and their last order, re-checked against current safety rules and open status. Use it to offer 'your usual?' — still preview and confirm before ordering.",
-      inputSchema: z.object({}),
-      outputSchema: z.looseObject({ has_history: z.boolean(), suggestion: z.string() }),
+      description:
+        "Preference memory, from the user's own past orders. Without restaurant: their overall usual, from the restaurant they order from most. With restaurant: what they usually get from that one. Re-checked against current safety rules and open status. Use it when they ask for their usual or the same as last time; still preview and confirm before ordering.",
+      inputSchema: z.object({
+        restaurant: z.string().max(100).optional().describe("Restaurant the user named, by name or id (\"my usual from Dosa Junction\"). Leave out when they named none"),
+        exclude_allergens: z.array(z.string().max(30)).max(10).optional().describe("Allergens the user mentioned in conversation (adds to profile allergens; can never remove them)"),
+        stricter_diet: z.enum(["veg", "jain", "eggetarian"]).optional().describe("Diet the user asked for in conversation, if stricter than their profile"),
+      }),
+      outputSchema: z.looseObject({ has_history: z.boolean(), scope: z.string(), suggestion: z.string() }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async (_args, ctx) => run(() => getUsual(resolve(ctx)), (d) => d.suggestion),
+    async (args, ctx) => run(() => getUsual(resolve(ctx), { restaurant: args.restaurant, extra: extraConstraints(args.exclude_allergens, args.stricter_diet) }), (d) => d.suggestion),
   );
 
   server.registerTool(

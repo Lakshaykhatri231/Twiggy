@@ -476,6 +476,16 @@ function resolveRestaurant(snap: Awaited<ReturnType<typeof catalog>>, ref: strin
   return hits.length === 1 ? hits[0] : undefined;
 }
 
+/** Which of these restaurants the user means, by id or by name: part of a name and small spelling mistakes are fine, a wrong number is not. */
+export function matchRestaurants(ref: string, among: RestaurantRow[]): RestaurantRow[] {
+  const exact = among.filter((r) => normName(r.name) === normName(ref) || r.id === ref.trim().toUpperCase());
+  if (exact.length) return exact;
+  const names = among.map((r) => ({ r, words: restaurantNameTokens(r) }));
+  const vocab = new Set(names.flatMap((n) => [...n.words]));
+  const said = tokens(ref).map((t) => (vocab.has(t) || /\d/.test(t) ? [t] : closestMenuWords(t, vocab)));
+  return said.length ? names.filter((n) => said.every((options) => options.some((t) => n.words.has(t)))).map((n) => n.r) : [];
+}
+
 export async function getMenu(ctx: Ctx, input: MenuInput) {
   const now = ctx.now ?? new Date();
   const profile = await getProfile(ctx.userId);
