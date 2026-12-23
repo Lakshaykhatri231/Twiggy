@@ -106,7 +106,7 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
     "search_restaurants",
     {
       title: "Search restaurants",
-      description: `Search open restaurants that deliver to the user's saved address (their profile city). Filters: free-text query (restaurant name, dish or cuisine), cuisine, veg_only, max_price (per dish, ₹), min_rating, max_eta_minutes (delivery ETA = prep time + travel), spice range, extra allergens to exclude. Results only count dishes that are safe for the user and report how many were excluded for safety. Each result has accepting_orders, eta_minutes and top matching dishes (dish ids for add_to_cart). ${SAFETY}`,
+      description: `Search open restaurants that deliver to the user's saved address (their profile city). Twiggy delivers nowhere else: if the user names another address, say so instead of offering to deliver there. Filters: free-text query (restaurant name, dish or cuisine), cuisine, veg_only, max_price (per dish, ₹), min_rating, max_eta_minutes (delivery ETA = prep time + travel), spice range, extra allergens to exclude. Results only count dishes that are safe for the user and report how many were excluded for safety. Each result has accepting_orders, eta_minutes and top matching dishes (dish ids for add_to_cart). ${SAFETY}`,
       inputSchema: z.object({
         query: z.string().max(120).optional().describe("Free text: restaurant name, dish, cuisine, or id like R007"),
         dish_query: z.string().max(80).optional().describe("Only restaurants with a dish matching this (e.g. 'paneer biryani')"),
@@ -188,13 +188,13 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
     "add_to_cart",
     {
       title: "Add / update a cart item",
-      description: `Add a dish to the user's cart, or change its quantity. mode "add" (default) adds quantity; mode "set" sets the exact quantity (use for "make it two"); "set" with quantity 0 removes the dish (use to swap a dish: remove it, then add the replacement). A cart holds one restaurant; adding from another restaurant fails with CART_RESTAURANT_CONFLICT unless replace_cart=true (ask the user first). Twiggy refuses dishes that break the user's diet or contain their allergens (returns safe alternatives), dishes from closed restaurants, and dishes outside the delivery area. Pass budget_limit when the user stated a maximum total. ${SAFETY}`,
+      description: `Add a dish to the user's cart, or change its quantity. mode "add" (default) adds quantity; mode "set" sets the exact quantity (use for "make it two"); "set" with quantity 0 removes the dish (use to swap a dish: remove it, then add the replacement). A cart holds one restaurant; adding from another restaurant fails with CART_RESTAURANT_CONFLICT unless replace_cart=true (ask the user first). Twiggy refuses dishes that break the user's diet or contain their allergens (returns safe alternatives), dishes from closed restaurants, and dishes outside the delivery area. If the user named any budget or maximum, always pass it as budget_limit: Twiggy can only hold a limit it is told. ${SAFETY}`,
       inputSchema: z.object({
         dish_id: z.string().min(2).max(10).describe("The dish's id exactly as returned by search_restaurants, get_menu or the cart. Never guess one: search first."),
         quantity: z.number().int().min(0).max(20).optional().describe("Default 1"),
         mode: z.enum(["add", "set"]).optional(),
         replace_cart: z.boolean().optional().describe("Clear a cart from another restaurant first (only after the user agrees)"),
-        budget_limit: z.number().int().min(1).max(100000).optional().describe("User's stated max total in ₹; the add fails if the cart would exceed it"),
+        budget_limit: z.number().int().min(1).max(100000).optional().describe("The most the user said they want to pay in total, in ₹. Required whenever they named a budget or maximum; the add fails if the cart would exceed it. Raise it only if the user names a new amount"),
         exclude_allergens: z.array(z.string().max(30)).max(10).optional().describe("Allergens the user mentioned in conversation (adds to profile allergens; can never remove them)"),
         stricter_diet: z.enum(["veg", "jain", "eggetarian"]).optional().describe("Diet the user asked for in conversation, if stricter than their profile"),
       }),
@@ -207,7 +207,7 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
           const { exclude_allergens, stricter_diet, ...input } = args;
           return addToCart(resolve(ctx), input, { extra: extraConstraints(exclude_allergens, stricter_diet) });
         },
-        (d) => `${d.change.name} ${d.change.action} (qty ${d.change.quantity}). Cart total ${rupees(d.total)} for ${d.item_count} item(s).`,
+        (d) => `${d.change.name} ${d.change.action} (qty ${d.change.quantity}). Cart total ${rupees(d.total)} for ${d.item_count} item(s). It goes only to ${d.delivers_to}: if they named a different address, tell them it will not go there. This is not the bill yet: call preview_order before asking the user to confirm an order.`,
       ),
   );
 
@@ -236,7 +236,7 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
       description:
         "Re-validate the cart and produce the final order summary (items, total, ETA, delivery address) with a confirmation_id valid for 10 minutes. Show this summary to the user and get an explicit yes before calling place_order. If requires_high_value_confirmation is true (total above ₹2,000) the user must confirm the amount a second time. Any cart change invalidates the confirmation_id.",
       inputSchema: z.object({
-        budget_limit: z.number().int().min(1).max(100000).optional().describe("User's stated max total in ₹ (preview fails if exceeded)"),
+        budget_limit: z.number().int().min(1).max(100000).optional().describe("The most the user said they want to pay in total, in ₹. Required whenever they named a budget or maximum (the preview fails if exceeded). Raise it only if the user names a new amount"),
         exclude_allergens: z.array(z.string().max(30)).max(10).optional().describe("Allergens mentioned in conversation (re-checked against every cart item)"),
         stricter_diet: z.enum(["veg", "jain", "eggetarian"]).optional(),
       }),

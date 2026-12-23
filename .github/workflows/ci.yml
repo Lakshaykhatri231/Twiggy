@@ -39,6 +39,7 @@ jobs:
           npm run start > server.log 2>&1 &
           timeout 60 sh -c 'until curl -sf http://localhost:3000/login > /dev/null; do sleep 1; done'
           npm run eval:mcp
+          npm run eval:oracle
           npm run eval:redteam -- --part api --no-llm
           npm run eval:redteam -- --part words
         env:

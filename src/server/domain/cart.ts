@@ -136,6 +136,8 @@ export async function presentCart(profile: Profile, cart: CartRow | undefined, l
     total: p.total,
     eta_minutes: r && delivers && lines.length ? orderEtaMinutes(lines.map((l) => l.dish.prepMinutes), distanceKm) : null,
     distance_km: r ? roundKm(distanceKm) : null,
+    // The city only: friends in a group order see this too, and the host's address is not theirs to know
+    delivers_to: `the user's saved address in ${profile.city}, nowhere else`,
     version: cart?.version ?? 0,
     is_group_cart: Boolean(cart?.groupId),
     warnings,

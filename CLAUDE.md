@@ -90,6 +90,8 @@ npm test             # vitest, needs a local Postgres database called twiggy_tes
 npm run typecheck && npm run lint
 npm run db:setup     # migrate and seed
 npm run eval:mcp     # MCP contract checks, no LLM cost
+npm run eval:oracle  # menus, prices, ETAs, filters against the raw dataset, no LLM cost
+npm run eval:outside # a plain AI orders through /mcp like a judge would, about $0.30
 npm run eval:redteam # attacks on MCP, login and Genie; --part api or words is free, chat costs about $0.30
 npm run eval:understanding # intent reader alone, 57 messages, about $0.02
 npm run eval         # full agent eval, about $0.70; overwrites evals/results/latest.*
@@ -97,6 +99,12 @@ npm run eval         # full agent eval, about $0.70; overwrites evals/results/la
 
 Use `--base-url https://…` with either eval to test the live site. `npm run eval -- --only <id>` also overwrites `latest.*`, so restore it with git afterwards.
 
+## Live
+
+- Site: https://twiggy-genie-six-blush.vercel.app (Vercel and Neon, both in Singapore). `npx vercel deploy --prod --yes` publishes it; pushing to GitHub does not.
+- `.env` keeps the local database. Never put the live `DATABASE_URL` there, and don't run `neon init`, which would.
+- Text returned by a tool is part of the prompt: after changing it, run `npm run eval` and `npm run eval:outside`.
+
 ## Still to do
 
-README, ARCHITECTURE.md, AI usage log, `/evals` page, CI, public GitHub repo, Neon and Vercel deployment, evals against the live site. Ask before anything public (creating the repo, deploying) or that needs the owner's accounts.
+Try the live `/mcp` in Claude Desktop or Cursor. Ask before anything public or that needs the owner's accounts.

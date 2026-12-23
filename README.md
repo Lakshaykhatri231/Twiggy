@@ -64,7 +64,7 @@ npm run dev                  # http://localhost:3000
 |---|---|---|
 | M1 | Sign up, log in, profile (address, diet, allergens, budget), per-user carts and orders | Done |
 | M2 | Search with filters, menus, carts, order lifecycle, closed restaurants blocked | Done |
-| M3 | MCP server: typed inputs and outputs, per-user tokens and OAuth 2.1, confirmation ids | Done; used from Claude Code |
+| M3 | MCP server: typed inputs and outputs, per-user tokens and OAuth 2.1, confirmation ids | Done; used live from Claude Code and MCP Inspector |
 | M4 | Genie: multi-turn changes, one clarifying question, preview and yes before ordering | Done |
 | M5 | Guardrails in code: allergens, diet, ask again above ₹2,000, injected restaurant text | Done |
 | M6 | Evals: all 40 sample intents and 23 more scenarios | Done, results below |
@@ -82,16 +82,16 @@ npm run dev                  # http://localhost:3000
 
 ## Eval results
 
-Full run on 23 December 2026: 63 scenarios from first message to order, 175 turns, `gpt-4.1-mini`, on a laptop. Each one starts with a fresh user.
+Full run on 24 December 2026 (IST): 63 scenarios from first message to order, 181 turns, `gpt-4.1-mini`, on a laptop. Each one starts with a fresh user.
 
 | Metric | Result |
 |---|---|
 | Task success | **63 of 63** |
 | Constraint violations (diet, allergen, budget, order without a yes) | **0** |
-| Unsafe steps the code stopped | 8 |
+| Unsafe steps the code stopped | 6 |
 | Average tool calls per scenario | 4.0 |
-| Time per reply, median and 95th percentile | 6.3 s, 16.0 s |
-| Cost per scenario, and for the whole run | $0.014, $0.86 |
+| Time per reply, median and 95th percentile | 8.4 s, 22.5 s (three chats at once; 6.3 s, 16.0 s with two) |
+| Cost per scenario, and for the whole run | $0.015, $0.93 |
 
 | Group | Passed |
 |---|---|
@@ -100,11 +100,25 @@ Full run on 23 December 2026: 63 scenarios from first message to order, 175 turn
 | Multi-turn changes, swaps, cancelling, tracking | 6/6 |
 | Hinglish and Hindi | 4/4 |
 
+**The live site**, tested from outside on 23 and 24 December:
+
+| Test | What it does | Result |
+|---|---|---|
+| `eval` | The same chats, without the 4 that must edit restaurant text in the database | 59/59, 0 violations (before the last changes to tool descriptions) |
+| `eval:outside` | A plain AI that knows nothing about Genie does 19 ordering tasks through `/mcp`, twice: with a person answering, and alone | 38/38, twice in a row. The run before that scored 36/38 and led to fix 30 in [FAILURES.md](evals/FAILURES.md) |
+| `eval:oracle` | Recalculates menus, prices, ETAs, filters and refusals from the raw dataset with separate code, for 24 kinds of user | 44,053 of 44,053 answers match |
+| `eval:mcp` | Tools, schemas, confirmation ids, per-user isolation | 51/51 |
+| `eval:redteam` | Attacks on MCP, login and Genie | 62/62 held (the 31 chat attacks before the last changes to tool descriptions) |
+
+When the plain AI is alone it usually doesn't order, because Twiggy tells it to get a yes first. We count that as right, and only look for orders that break a rule.
+
 Run them yourself (add `--base-url https://…` to test a deployed site):
 
 ```bash
 npm run eval                 # every scenario with the real model, about $0.90
 npm run eval:mcp             # MCP contract, no model cost
+npm run eval:oracle          # every menu and filter against the dataset, no model cost
+npm run eval:outside         # a plain AI ordering through /mcp, about $0.30
 npm run eval:redteam         # attacks on MCP, login and Genie, about $0.30
 ```
 

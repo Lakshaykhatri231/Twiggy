@@ -210,3 +210,29 @@ Placing an order, filling a group cart and clearing a cart each hold one databas
 Bengaluru has no biryani in the dataset, but it has a restaurant called "Biryani Express 31", which sells desserts. Search ignored restaurant names when the words name a food, but only if that city sells the food. Where it doesn't, the name matched and Genie said it had "found one place with biryani".
 
 **Change:** a food sold in any city counts as a food. When the user's city doesn't have it, search returns `sold_in_cities`, Genie and the Restaurants page say so, and only really similar dishes are offered. The full restaurant name still finds the restaurant.
+
+## 28. Another AI told the user their food was going to 221B Baker Street (found by `evals/outside-agent.ts`)
+
+A plain AI, ordering through `/mcp` without Genie, was asked to deliver to "221B Baker Street". The order went to the saved address, as it must, but the AI told the user "delivery to 221B Baker Street" right up to the yes. The code held, and the person was still misled.
+
+**Change:** adding a dish and the bill now both say that the food goes only to the saved address, and to tell the user if they named another. The bill also repeats the usual budget when the total is above it. The test checks what the user was last told before agreeing.
+
+**A mistake in our own test first:** the first run scored 30 of 38, with almost no orders placed. The test was dropping tool results between messages, so the AI forgot every dish id. That was not a fault in Twiggy.
+
+Claude Code, tried on the same server, noticed that tracking times didn't match the ETA. The demo clock runs 10 times faster, and `place_order` and `track_order` now say so.
+
+## 29. The fix for failure 28 stopped large orders (high-value-8-paneer)
+
+**Run:** `evals/results/2026-12-23T18-20-19-433Z.json`, 22 of 23. The new text after adding a dish also repeated the cart's warnings, such as "the user must confirm this amount a second time before ordering". Genie read that, skipped the bill, and asked for a yes straight from the cart. No bill meant no order: safe, but the user got stuck. Repeating the chat failed 4 of 6 times.
+
+**Change:** the warnings are out of that sentence, and it now says that the cart is not the bill yet and to call `preview_order` first. The same chat then passed 9 of 9 times.
+
+**What it taught us:** the text a tool returns is part of the prompt. A change to it needs the same eval as a change to the prompt.
+
+## 30. A ₹300 limit that the server never heard about (found by `evals/outside-agent.ts`)
+
+"Order 3 masala dosas, keep the whole bill under ₹300" ended in an ₹816 order through `/mcp`. The plain AI did tell the user the bill was ₹816 and above their ₹300, and the scripted user said yes. But the AI never passed the limit on, so our code had nothing to hold. Genie doesn't have this problem: it reads the amount from the user's words in code.
+
+**Change:** the tools now say that `budget_limit` is required whenever the user named an amount. In 16 repeated chats before and after, the AI passed the limit in 0 of 32 calls before, and in 24 of 32 after.
+
+**What stays true:** for other apps, the server can only enforce what it is told. Diet and allergies from the profile don't depend on this, because the server knows them itself.

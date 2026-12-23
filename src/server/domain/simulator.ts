@@ -33,6 +33,11 @@ export function timeScale(): number {
   return Number.isFinite(v) && v > 0 ? v : 0.1;
 }
 
+/** Said with every order: clock times come sooner than the quoted minutes, which looks like a mistake otherwise. */
+export function clockNote(scale: number): string | undefined {
+  return scale < 1 ? `Demo: deliveries are simulated ${Math.round(1 / scale)}x faster than real time, so the clock times come sooner than eta_minutes. Quote eta_minutes to the user.` : undefined;
+}
+
 /**
  * Real seconds a user always gets to cancel (PLACED/ACCEPTED), however fast the demo clock runs.
  * Delivery apps typically allow about a minute; SIM_CANCEL_WINDOW_SEC overrides it.
