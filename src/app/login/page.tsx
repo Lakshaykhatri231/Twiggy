@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Button, Field, Input } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
+import { nextPath } from "@/lib/next-path";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -18,7 +19,7 @@ export default function LoginPage() {
     try {
       await api("/api/auth/login", { method: "POST", json: { email, password } });
       const next = new URLSearchParams(window.location.search).get("next");
-      window.location.href = next && next.startsWith("/") && !next.startsWith("//") ? next : "/genie";
+      window.location.assign(nextPath(next, window.location.origin));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not log in.");
       setBusy(false);

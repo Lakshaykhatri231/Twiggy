@@ -24,15 +24,18 @@ import { readIntent, type IntentReading } from "./intent";
 import { readSearch, similarForGenie } from "./similar";
 import { extractTurnConstraints, isPlainYes, namesMeal, needsClarification, type Reply } from "./constraints";
 import { clearCartGate, dishIdsIn, placeOrderGate, seenDishIds } from "./gates";
-import { tighten } from "../domain/guardrails";
+import { stricterDiet, tighten } from "../domain/guardrails";
 import { asksToClear, cartIsNew, cartMenu, headsUp } from "./continuing";
 import { openGroup } from "../domain/groups";
 import { readReply, type ReplyReading } from "./reply";
 import { buildInstructions } from "./prompt";
 import { llm, modelId, providerOptions } from "./model";
-import { billChangedByOthers, mergeTurn, parseState, previewState, type GenieState } from "./state";
+import { billBroken, billChangedByOthers, mergeTurn, parseState, previewState, type GenieState } from "./state";
 import { latinOnly } from "./latin-stream";
 import type { Language } from "@/lib/language";
+
+/** The largest budget_limit the tools accept: more than any cart can cost. */
+const NO_LIMIT = 1_000_000;
 
 export const GUARDRAIL_CODES = new Set([
   "ALLERGEN_CONFLICT",
@@ -153,7 +156,7 @@ function wrapTools(userId: string, raw: ToolSet, getState: () => GenieState, set
           // The model can't invent one, e.g. from the profile's usual budget, which is soft: going over it
           // is allowed and Twiggy asks the user to confirm that amount.
           if (c.maxTotal != null) args.budget_limit = c.maxTotal;
-          else delete args.budget_limit;
+          else args.budget_limit = NO_LIMIT; // said out loud, or the cart would keep a limit the user has since dropped
         }
         // "my usual" with the meal filled in from the clock would stop at "no usual snack" instead of the overall usual
         if (name === "get_usual" && !mealNamed && args.meal !== "any") delete args.meal;
@@ -271,7 +274,6 @@ export async function runGenieTurn(input: TurnInput) {
   const otherBill = input.billSeen && state.lastPreview?.id !== input.billSeen ? state.lastPreview : undefined;
   const oldBill = billChangedByOthers(state, cart) ?? otherBill;
   if (oldBill) state = { ...state, lastPreview: undefined, reconfirmAskedTurn: undefined, reconfirmForPreview: undefined };
-  const said = extractTurnConstraints(userText);
   const lastAsked = history.findLast((m) => m.role === "assistant");
   const lastText = lastAsked ? textOf(lastAsked) : "";
   const wanting: Promise<IntentReading> =
@@ -285,14 +287,20 @@ export async function runGenieTurn(input: TurnInput) {
     catalog(),
     db.select({ n: sql<number>`count(*)::int` }).from(orders).where(eq(orders.userId, input.userId)),
   ]);
-  const covered = new Set([...profile.allergens, ...state.constraints.allergens, ...said.allergens]);
   const dishNames = [...new Set([...snap.dishById.values()].map((d) => d.name.split(" (")[0]))];
+  const said = extractTurnConstraints(userText, dishNames);
+  const covered = new Set([...profile.allergens, ...state.constraints.allergens, ...said.allergens]);
   const [{ reply: billReply, ...replyUsage }, wanted, allergy] = await Promise.all([
     reading,
     wanting,
     readAllergies(userText, namedAllergens(userText, dishNames).filter((a) => !covered.has(a))),
   ]);
+  const before = { diet: profile.diet, allergens: [...profile.allergens, ...state.constraints.allergens], ...(state.constraints.diet ? { diet: stricterDiet(profile.diet, state.constraints.diet) } : {}) };
   state = mergeTurn({ ...state, turn: state.turn + 1 }, { ...said, allergens: [...said.allergens, ...allergy.avoid] });
+  // "Oh, I'm allergic to peanuts" after the bill: that bill was made without knowing it, so no yes can use it.
+  // The next one is checked against the new rule.
+  const newRule = state.lastPreview && billBroken(state, before) ? state.lastPreview : undefined;
+  if (newRule) state = { ...state, lastPreview: undefined, reconfirmAskedTurn: undefined, reconfirmForPreview: undefined };
   const hasPastOrders = (pastOrders[0]?.n ?? 0) > 0;
   const stats: TurnStats = { toolCalls: 0, blockedAttempts: 0, blocked: [], calls: [], sideTokens: { input: 0, output: 0 } };
   const context = { hasHistory: history.some((m) => m.role === "assistant"), cartEmpty: cart.empty, hasPastOrders, menuWords: menuWords(snap) };
@@ -313,8 +321,8 @@ export async function runGenieTurn(input: TurnInput) {
   // Dropping the cart is decided here too: the label called "start fresh" small talk. A group cart still needs a yes (clearCartGate).
   const clearing = !cart.empty && (asksToClear(userText) || (state.clearAskedTurn === state.turn - 1 && isPlainYes(userText)));
   // a yes to "end the group order?" is never a yes to a bill that is still on screen
-  const reply = clearing ? "other" : billReply;
-  const intent = clearing || reply === "affirmative" || (wanted.intent === "unsure" && isPlainYes(userText)) ? "act" : wanted.intent;
+  const reply = clearing || newRule ? "other" : billReply;
+  const intent = clearing || billReply === "affirmative" || (wanted.intent === "unsure" && isPlainYes(userText)) ? "act" : wanted.intent;
   const continuing = cartIsNew(state, cart);
   if (continuing) {
     // no heads-up for "start fresh": carrying on is not what they want
@@ -323,7 +331,7 @@ export async function runGenieTurn(input: TurnInput) {
     state = { ...state, cartSeen: { id: cart.cart_id, version: cart.version } };
   }
   const group = cart.is_group_cart ? await openGroup(input.userId) : null;
-  const instructions = buildInstructions(profile, state, cart, { continuing: continuing && !clearing ? cartMenu(snap.dishesByRestaurant.get(cart.restaurant!.id) ?? [], userText, tighten({ diet: profile.diet, allergens: profile.allergens }, { diet: state.constraints.diet, allergens: state.constraints.allergens })) : undefined, group, clarifyReason, intent, billOutdated: Boolean(oldBill), usual, language, agreed: reply === "affirmative", now: input.now, cuisines });
+  const instructions = buildInstructions(profile, state, cart, { continuing: continuing && !clearing ? cartMenu(snap.dishesByRestaurant.get(cart.restaurant!.id) ?? [], userText, tighten({ diet: profile.diet, allergens: profile.allergens }, { diet: state.constraints.diet, allergens: state.constraints.allergens })) : undefined, group, clarifyReason, intent, billOutdated: Boolean(oldBill), newRule: Boolean(newRule), usual, language, agreed: reply === "affirmative", now: input.now, cuisines });
   const messages = [...answered(history), input.message].slice(-40);
   // The model reads Hindi script in Latin letters, like every rule here does. Azure's content filter refuses
   // some ordinary Hindi requests ("कुछ मीठा दिखाओ 300 रुपये तक") but not the same words in Latin letters.

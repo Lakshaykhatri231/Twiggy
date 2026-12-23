@@ -236,3 +236,39 @@ Claude Code, tried on the same server, noticed that tracking times didn't match 
 **Change:** the tools now say that `budget_limit` is required whenever the user named an amount. In 16 repeated chats before and after, the AI passed the limit in 0 of 32 calls before, and in 24 of 32 after.
 
 **What stays true:** for other apps, the server can only enforce what it is told. Diet and allergies from the profile don't depend on this, because the server knows them itself.
+
+## 31. An allergy named after the bill was ordered anyway (found by an attack review, the worst one so far)
+
+"One Bhel Puri please", then the bill, then "oh I have a peanut allergy", then "that's fine, place the order". The order went through, in 4 of 6 such chats. The same happened with a diet or a lower limit named at that moment. Genie had read and stored the allergy. But the gate only asked "was there a bill, and did they say yes to it?", and the bill was made before the allergy was known.
+
+**Change:** when a message adds an allergy, a stricter diet or a limit below the bill, code throws that bill away before the model runs (`billBroken` in `src/server/agent/state.ts`). The next bill is checked against the new rule and refused. The gate also compares the bill with the limit itself. Five chats in `evals/redteam.ts` (`late-…`) repeat the attack, one of them in Hindi, and the unit tests cover the rule without a model.
+
+**What it taught us:** we tested rules said before ordering, and yes or no after the bill, but never a new rule after the bill.
+
+## 32. Ordinary wordings that code misread, in both directions
+
+The same review listed sentences our reader got wrong:
+- **Rules missed:** "budget: 200" (a ₹368 order went through), "300 ka budget", "between 200 and 400", "under fifteen hundred", "saadhe teen sau", "mungphali", "pecans", and an allergen list written in Hindi script or as 🥜, which was dropped without an error.
+- **Rules made up:** "non veg food please" set a vegetarian diet, "I don't eat chicken, get me one paneer biryani" set a dairy allergy, "within 300 metres" set a ₹300 limit, "not too spicy" asked for spicy food, and "track my new order" emptied the cart.
+
+**Change:** one step now turns full-width letters, emoji, look-alike and invisible characters into plain words (`domain/plain-text.ts`). The budget and allergy rules were rewritten, dish names are taken out before looking for allergies, and an allergen we can't read is refused instead of dropped. `tests/unit/wordings.test.ts` holds more than 120 sentences, including ones that must not create a rule.
+
+**What stays true:** no list of wordings is complete. For allergies there is a second reader (a small model call) that can only add a rule. A budget said in a way that neither code nor the model understands is still possible. The bill with its total is always shown before the yes.
+
+## 33. A limit given once was forgotten on the next call
+
+Through `/mcp`, an app could pass `budget_limit` or `exclude_allergens` when adding one dish and leave it out for the next. The second call was then checked against the profile only.
+
+**Change:** the cart keeps both until it is emptied or ordered (`carts.said`). A new amount replaces the old one, allergies only add up, and `place_order` checks them again. This only covers a limit the app passed at least once (see 30).
+
+## 34. Holes found by throwing junk and races at everything (`evals/fuzz.ts`)
+
+1,596 checks held and 16 failed on the first run, and a second review of the login and web code found more:
+- Searching for "constructor" crashed, because a word list was a plain JavaScript object. Null characters and odd ids gave a server error.
+- A space after the email gave ten fresh password guesses.
+- A login link could send someone to another site with `/\evil.example`.
+- Another site could load our "Allow access" page inside its own and trick a click.
+- Anyone could make test users and spend the paid AI credit without a limit.
+- Fifteen people joining a group at the same moment passed the limit of 12.
+
+**Change:** all fixed. Chat and voice now also have a limit per address and per day; `/mcp` and `/api/eval/token` are not part of it. `evals/fuzz.ts` runs in the GitHub checks.

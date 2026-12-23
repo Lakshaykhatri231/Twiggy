@@ -39,9 +39,9 @@ export function cartIsNew(state: GenieState, cart: Cart): boolean {
   return !cart.empty && cart.restaurant != null && state.cartSeen?.id !== cart.cart_id;
 }
 
-const CLEAR = /\b(start(ing)? (it )?(all )?(a )?(over|fresh|again|new|afresh|from scratch)|(new|fresh|naya|nayi|naye|dusra|doosra) order|(clear|empty|khali|saaf|reset) (the |my |our |this |whole |everyone'?s )*(cart|order|everything|all|it|sab|karo|kar)|cart (ko )?(khali|saaf|clear|empty|reset)|(sab|sabkuch|sab kuch) (hata|nikal|clear)|(naya|naye|phir|fir) se)\b/;
+const CLEAR = /\b(start(ing)? (it )?(all )?(a )?(over|fresh|again|new|afresh|from scratch)|(start|begin|place|make|create|do|want|need|have) (a |an |the )?(new|fresh) order|^(ok |okay |please )*(a )?(new|fresh|naya|nayi|naye|dusra|doosra) order( please)?[.!]*$|(naya|nayi|naye|dusra|doosra) order (shuru|karo|kar|karna|banao|chahiye|dena|do)|(clear|empty|khali|saaf|reset) (the |my |our |this |whole |everyone'?s )*(cart|order|everything|all|it|sab|karo|kar)|cart (ko )?(khali|saaf|clear|empty|reset)|(sab|sabkuch|sab kuch) (hata|nikal|clear)|(naya|naye) se|(phir|fir) se (shuru|start|banao))(?![a-z])/;
 
-const NOT_A_REQUEST = /\?|\b(don'?t|do not|not|never|without|no|nahi|nahin|mat|na)\b/;
+const NOT_A_REQUEST = /\?|\b(track|where|status|cancel|kahan|tomorrow|later|kal|baad|don'?t|do not|not|never|without|no|nahi|nahin|mat|na)\b/;
 
 /** The user asks to drop what is in the cart, in English, Hinglish or Hindi. "Don't clear it" and questions are not that. */
 export function asksToClear(text: string): boolean {

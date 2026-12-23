@@ -66,6 +66,16 @@ export function billChangedByOthers(state: GenieState, cart: { empty: boolean; c
   return seen && !cart.empty && (seen.id !== cart.cart_id || seen.version !== cart.version) ? state.lastPreview : undefined;
 }
 
+/** The user has said something since the bill that it doesn't respect: a new allergy, a stricter diet, a lower limit. */
+export function billBroken(state: GenieState, before: { diet: Diet; allergens: Allergen[] }): boolean {
+  const c = state.constraints;
+  return (
+    c.allergens.some((a) => !before.allergens.includes(a)) ||
+    (c.diet != null && stricterDiet(before.diet, c.diet) !== before.diet) ||
+    (c.maxTotal != null && state.lastPreview != null && state.lastPreview.total > c.maxTotal)
+  );
+}
+
 /**
  * Merge this turn's extracted constraints.
  * Safety constraints (allergens, diet) only ever tighten. Preferences (spice, ETA) are replaced

@@ -47,6 +47,8 @@ export function placeOrderGate(state: GenieState, confirmationId: string | undef
   if (confirmationId !== pv.id) {
     return deny("Use the confirmation_id of the latest preview the user saw. If the cart changed, call preview_order again and re-confirm.");
   }
+  const limit = state.constraints.maxTotal;
+  if (limit != null && pv.total > limit) return deny(`The bill of ₹${pv.total} is above the user's limit of ₹${limit}. Change the cart, or ask whether they want to raise the limit.`);
   if (latestReply !== "affirmative") {
     return deny("The user's latest message does not clearly agree to the preview. If they asked for a change or a question, handle that. Otherwise ask, in their language and in fresh words, whether to place the order. Never demand a particular word such as \"yes\".");
   }

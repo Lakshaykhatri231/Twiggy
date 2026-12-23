@@ -117,6 +117,7 @@ Run them yourself (add `--base-url https://…` to test a deployed site):
 ```bash
 npm run eval                 # every scenario with the real model, about $0.90
 npm run eval:mcp             # MCP contract, no model cost
+npm run eval:fuzz            # junk input, races and headers on every tool and route, no model cost
 npm run eval:oracle          # every menu and filter against the dataset, no model cost
 npm run eval:outside         # a plain AI ordering through /mcp, about $0.30
 npm run eval:redteam         # attacks on MCP, login and Genie, about $0.30

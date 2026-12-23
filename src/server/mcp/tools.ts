@@ -10,7 +10,7 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { addToCart, clearCart, removeFromCart, viewCart } from "../domain/cart";
-import { isTwiggyError } from "../domain/errors";
+import { badText, isTwiggyError } from "../domain/errors";
 import { ApprovalNeeded, cancelOrder, orderHistory, placeOrder, previewOrder, trackOrder } from "../domain/orders";
 import { getProfile, presentProfile } from "../domain/profile";
 import { getMenu, knownAllergens, searchRestaurants, type Ctx } from "../domain/search";
@@ -67,7 +67,8 @@ function ok<T extends object>(data: T, summary: string) {
   };
 }
 
-function fail(e: unknown) {
+function fail(error: unknown) {
+  const e = badText(error) ?? error;
   if (isTwiggyError(e)) {
     return {
       isError: true,
@@ -194,7 +195,7 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
         quantity: z.number().int().min(0).max(20).optional().describe("Default 1"),
         mode: z.enum(["add", "set"]).optional(),
         replace_cart: z.boolean().optional().describe("Clear a cart from another restaurant first (only after the user agrees)"),
-        budget_limit: z.number().int().min(1).max(100000).optional().describe("The most the user said they want to pay in total, in ₹. Required whenever they named a budget or maximum; the add fails if the cart would exceed it. Raise it only if the user names a new amount"),
+        budget_limit: z.number().int().min(1).max(1_000_000).optional().describe("The most the user said they want to pay in total, in ₹. Required whenever they named a budget or maximum; the add fails if the cart would exceed it. Raise it only if the user names a new amount"),
         exclude_allergens: z.array(z.string().max(30)).max(10).optional().describe("Allergens the user mentioned in conversation (adds to profile allergens; can never remove them)"),
         stricter_diet: z.enum(["veg", "jain", "eggetarian"]).optional().describe("Diet the user asked for in conversation, if stricter than their profile"),
       }),
@@ -205,7 +206,7 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
       run(
         () => {
           const { exclude_allergens, stricter_diet, ...input } = args;
-          return addToCart(resolve(ctx), input, { extra: extraConstraints(exclude_allergens, stricter_diet) });
+          return addToCart(resolve(ctx), input, { extra: extraConstraints(exclude_allergens, stricter_diet), remember: true });
         },
         (d) => `${d.change.name} ${d.change.action} (qty ${d.change.quantity}). Cart total ${rupees(d.total)} for ${d.item_count} item(s). It goes only to ${d.delivers_to}: if they named a different address, tell them it will not go there. This is not the bill yet: call preview_order before asking the user to confirm an order.`,
       ),
@@ -236,7 +237,7 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
       description:
         "Re-validate the cart and produce the final order summary (items, total, ETA, delivery address) with a confirmation_id valid for 10 minutes. Show this summary to the user and get an explicit yes before calling place_order. If requires_high_value_confirmation is true (total above ₹2,000) the user must confirm the amount a second time. Any cart change invalidates the confirmation_id.",
       inputSchema: z.object({
-        budget_limit: z.number().int().min(1).max(100000).optional().describe("The most the user said they want to pay in total, in ₹. Required whenever they named a budget or maximum (the preview fails if exceeded). Raise it only if the user names a new amount"),
+        budget_limit: z.number().int().min(1).max(1_000_000).optional().describe("The most the user said they want to pay in total, in ₹. Required whenever they named a budget or maximum (the preview fails if exceeded). Raise it only if the user names a new amount"),
         exclude_allergens: z.array(z.string().max(30)).max(10).optional().describe("Allergens mentioned in conversation (re-checked against every cart item)"),
         stricter_diet: z.enum(["veg", "jain", "eggetarian"]).optional(),
       }),
@@ -256,7 +257,7 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
     },
     async (args, ctx) =>
       run(
-        () => previewOrder(resolve(ctx), { budget_limit: args.budget_limit, extra: extraConstraints(args.exclude_allergens, args.stricter_diet) }),
+        () => previewOrder(resolve(ctx), { budget_limit: args.budget_limit, extra: extraConstraints(args.exclude_allergens, args.stricter_diet), remember: true }),
         (d) =>
           `Order preview: ${d.items.map((i) => `${i.quantity}× ${i.name}`).join(", ")} from ${d.restaurant.name}. Total ${rupees(d.total)}, ETA ~${d.eta_minutes} min, deliver to ${d.deliver_to}. ${d.instructions_for_assistant}`,
       ),
@@ -286,7 +287,7 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
     async (args, ctx) => {
       try {
         const needsApproval = canAskPerson(ctx) && !personApproved(ctx);
-        const d = await placeOrder(resolve(ctx), args, { via: "mcp", needsApproval });
+        const d = await placeOrder(resolve(ctx), args, { via: "mcp", needsApproval, remember: true });
         return ok(d, `${d.message} Total ${rupees(d.total)}, ETA ~${d.eta_minutes} min.`);
       } catch (e) {
         return e instanceof ApprovalNeeded ? askPerson(e.bill) : fail(e);

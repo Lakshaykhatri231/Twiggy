@@ -57,6 +57,13 @@ export class TwiggyError extends Error {
   }
 }
 
+/** Postgres refuses text with a null character, and an id that isn't one. That is bad input, not our failure. */
+export function badText(e: unknown): TwiggyError | null {
+  const code = (e as { cause?: { code?: string } })?.cause?.code ?? (e as { code?: string })?.code;
+  if (code === "22P02") return new TwiggyError("NOT_FOUND", "There is nothing with that id.");
+  return code === "22021" || code === "22P05" ? new TwiggyError("VALIDATION_ERROR", "The text contains characters that are not allowed.") : null;
+}
+
 export function isTwiggyError(e: unknown): e is TwiggyError {
   return e instanceof TwiggyError;
 }

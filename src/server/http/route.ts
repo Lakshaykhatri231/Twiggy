@@ -8,7 +8,8 @@ export function assertSameOrigin(req: Request) {
   const origin = req.headers.get("origin");
   if (!origin) return; // non-browser clients (curl/tests) don't send Origin; cookies still required
   const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
-  if (new URL(origin).host !== host) throw new TwiggyError("UNAUTHORIZED", "Cross-origin request blocked.");
+  // "null" is what a sandboxed page sends: not ours either
+  if (!URL.canParse(origin) || new URL(origin).host !== host) throw new TwiggyError("UNAUTHORIZED", "Cross-origin request blocked.");
 }
 
 type Handler<P> = (ctx: { userId: string; sessionToken: string; req: Request; params: P }) => Promise<unknown>;

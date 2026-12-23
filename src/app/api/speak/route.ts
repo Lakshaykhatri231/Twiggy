@@ -6,6 +6,7 @@ import { z } from "zod";
 import { LANGUAGES } from "@/lib/language";
 import { stripTags, synthesize, writeScript } from "@/server/agent/voice";
 import { rateLimit } from "@/server/auth/rate-limit";
+import { limitSpend } from "@/server/auth/spend";
 import { TwiggyError } from "@/server/domain/errors";
 import { json, readJson } from "@/server/http/respond";
 import { withUser } from "@/server/http/route";
@@ -16,6 +17,7 @@ const Body = z.object({ text: z.string().trim().min(1).max(4000), lang: z.enum(L
 
 export const POST = withUser(async ({ userId, req }) => {
   await rateLimit(`tts:${userId}`, 20, 60);
+  await limitSpend(req, "voice");
   const parsed = Body.safeParse(await readJson(req));
   if (!parsed.success) throw new TwiggyError("VALIDATION_ERROR", "Nothing to say.");
   const script = await writeScript(parsed.data.text, parsed.data.lang);

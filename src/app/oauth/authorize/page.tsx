@@ -25,13 +25,13 @@ export default async function AuthorizePage({ searchParams }: PageProps<"/oauth/
       </main>
     );
   }
-  if (v.redirectError) redirect(v.redirectError);
-
   const s = await currentSession();
   if (!s) {
     const here = `/oauth/authorize?${new URLSearchParams(Object.entries(p) as [string, string][]).toString()}`;
     redirect(`/login?next=${encodeURIComponent(here)}`);
   }
+  // Only for someone signed in: apps register freely, and this must not become a link that sends anyone anywhere
+  if (v.redirectError) redirect(v.redirectError);
   const profile = await getProfile(s.userId);
   const host = (() => {
     try {

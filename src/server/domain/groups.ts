@@ -15,7 +15,7 @@ import { acceptingOrders, catalog, freshRestaurant } from "./catalog";
 import { TwiggyError } from "./errors";
 import { checkDish, dietAllows, hostRulesForFriend, tighten, type Constraints } from "./guardrails";
 import { getProfile, profileConstraints } from "./profile";
-import { INJECTION_PATTERNS } from "./sanitize";
+import { injections } from "./sanitize";
 import { toDishLike } from "./search";
 
 const GROUP_TTL_MS = 4 * 60 * 60 * 1000;
@@ -31,7 +31,7 @@ export function cleanDisplayName(raw: string): string {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 24);
-  if (!s || INJECTION_PATTERNS.some((p) => p.re.test(s))) return "Guest";
+  if (!s || injections(s).length) return "Guest";
   return s;
 }
 
@@ -125,8 +125,6 @@ export async function joinGroup(g: GroupRow, input: { userId?: string | null; na
   assertOpen(g);
   const existing = await identify(g, { userId: input.userId });
   if (existing) return { member: existing, secret: null as string | null };
-  const count = await db.select({ n: sql<number>`count(*)::int` }).from(groupMembers).where(eq(groupMembers.groupId, g.id));
-  if ((count[0]?.n ?? 0) >= 12) throw new TwiggyError("GROUP_LOCKED", "This group is full (12 people).");
 
   let name: string;
   let diet: Diet;
@@ -150,11 +148,19 @@ export async function joinGroup(g: GroupRow, input: { userId?: string | null; na
     if (same) return { member: same, secret: null };
   }
   const secret = input.userId ? null : `twg_g_${randomBytes(24).toString("base64url")}`;
-  const [member] = await db
-    .insert(groupMembers)
-    .values({ groupId: g.id, userId: input.userId ?? null, displayName: name, diet, allergens, memberSecretHash: secret ? hashToken(secret) : null })
-    .returning();
-  return { member, secret };
+  // One at a time for each group: people joining at the same moment must not pass the limit, or join twice
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select id from group_orders where id = ${g.id} for update`);
+    const members = await tx.select().from(groupMembers).where(eq(groupMembers.groupId, g.id));
+    const already = input.userId ? members.find((m) => m.userId === input.userId) : undefined;
+    if (already) return { member: already, secret: null };
+    if (members.length >= 12) throw new TwiggyError("GROUP_LOCKED", "This group is full (12 people).");
+    const [member] = await tx
+      .insert(groupMembers)
+      .values({ groupId: g.id, userId: input.userId ?? null, displayName: name, diet, allergens, memberSecretHash: secret ? hashToken(secret) : null })
+      .returning();
+    return { member, secret };
+  });
 }
 
 function memberConstraints(m: MemberRow): Constraints {

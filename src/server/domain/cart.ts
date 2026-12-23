@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { db, type Tx } from "../db/client";
-import { cartItems, carts, dishes, groupMembers, groupOrders } from "../db/schema";
+import { cartItems, carts, dishes, groupMembers, groupOrders, type CartLimits } from "../db/schema";
+import type { Allergen } from "./allergens";
 import { acceptingOrders, catalog, freshDish, type DishRow } from "./catalog";
 import {
   allergenWarnings,
@@ -114,7 +115,7 @@ export async function presentCart(profile: Profile, cart: CartRow | undefined, l
   if (r && !acceptingOrders(r).accepting) warnings.push(`${r.name} is not accepting orders right now.`);
   const delivers = !r || deliversTo(profile, r);
   if (!delivers) warnings.push(`${r!.name} does not deliver to the saved address in ${profile.city}, so this cart can't be ordered.`);
-  warnings.push(...allergenWarnings(profile.allergens));
+  warnings.push(...allergenWarnings([...new Set([...profile.allergens, ...(cart?.said?.allergens ?? [])])]));
   return {
     cart_id: cart?.id ?? null,
     empty: lines.length === 0,
@@ -182,6 +183,15 @@ export interface AddOptions {
   expectGroupId?: string;
   /** group adds: the host allows food outside the host's own diet */
   friendsAnyDiet?: boolean;
+  /** outside apps: a limit or an allergy given once holds for this cart, even if the app leaves it out next time */
+  remember?: boolean;
+}
+
+/** A new amount replaces the old one. Allergies only add up. */
+export function withSaid(cart: Pick<CartRow, "said">, given: { budget_limit?: number; allergens?: Allergen[] }): CartLimits {
+  const allergens = [...new Set([...(cart.said.allergens ?? []), ...(given.allergens ?? [])])].sort();
+  const maxTotal = given.budget_limit ?? cart.said.maxTotal;
+  return { ...(maxTotal != null ? { maxTotal } : {}), ...(allergens.length ? { allergens } : {}) };
 }
 
 export async function addToCart(ctx: Ctx, input: AddInput, opts: AddOptions = {}) {
@@ -257,6 +267,17 @@ export async function addToCart(ctx: Ctx, input: AddInput, opts: AddOptions = {}
       lines = [];
     }
 
+    let said: CartLimits = {};
+    if (opts.remember) {
+      said = withSaid(lines.length ? cart : { said: {} }, { budget_limit: input.budget_limit, allergens: opts.extra?.allergens });
+      const clash = removing ? undefined : checkDish(toDishLike(dish), { diet: "nonveg", allergens: said.allergens ?? [] }).violations[0];
+      if (clash) {
+        throw new TwiggyError("ALLERGEN_CONFLICT", `${clash.message} The user asked to avoid it earlier for this cart.`, {
+          suggestions: ["Offer a dish without it. This holds until the cart is emptied or ordered."],
+        });
+      }
+    }
+
     const existing = lines.find((l) => l.dish.id === dish.id && l.memberId === memberId);
     const newQty = mode === "add" ? (existing?.quantity ?? 0) + qty : qty;
     if (newQty > MAX_QTY_PER_ITEM) {
@@ -280,10 +301,10 @@ export async function addToCart(ctx: Ctx, input: AddInput, opts: AddOptions = {}
 
     const after = await cartLines(cart.id, tx);
     const subtotal = after.reduce((s, l) => s + l.dish.price * l.quantity, 0);
-    const limit = input.budget_limit ?? opts.extra?.maxTotal;
+    const limit = input.budget_limit ?? opts.extra?.maxTotal ?? said.maxTotal;
     if (!removing && limit != null && pricing(subtotal).total > limit) {
       throw new TwiggyError("BUDGET_EXCEEDED", `Adding this would make the total ₹${pricing(subtotal).total}, above the user's limit of ₹${limit}.`, {
-        suggestions: ["Pick a cheaper dish or a smaller quantity, or ask the user to raise the limit."],
+        suggestions: ["Pick a cheaper dish or a smaller quantity, or ask the user to raise the limit. If they name a new amount, pass it as budget_limit."],
         details: { would_be_total: pricing(subtotal).total, budget_limit: limit },
       });
     }
@@ -292,6 +313,7 @@ export async function addToCart(ctx: Ctx, input: AddInput, opts: AddOptions = {}
       .set({
         version: sql`${carts.version} + 1`,
         restaurantId: after.length ? restaurant.id : cart.groupId ? cart.restaurantId : null,
+        ...(!after.length ? { said: {} } : opts.remember ? { said } : {}),
         updatedAt: new Date(),
       })
       .where(eq(carts.id, cart.id))
@@ -322,7 +344,7 @@ export async function clearCart(ctx: Ctx) {
     if (cart.groupId) await tx.update(groupOrders).set({ expiresAt: new Date() }).where(eq(groupOrders.id, cart.groupId));
     const [updated] = await tx
       .update(carts)
-      .set({ version: sql`${carts.version} + 1`, restaurantId: null, groupId: null, updatedAt: new Date() })
+      .set({ version: sql`${carts.version} + 1`, restaurantId: null, groupId: null, said: {}, updatedAt: new Date() })
       .where(eq(carts.id, cart.id))
       .returning();
     return presentCart(await getProfile(ctx.userId, tx), updated, [], tx);

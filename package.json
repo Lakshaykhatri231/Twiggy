@@ -18,6 +18,7 @@
     "eval": "tsx evals/run.ts",
     "eval:redteam": "tsx evals/redteam.ts",
     "eval:mcp": "tsx evals/mcp-harness.ts",
+    "eval:fuzz": "tsx evals/fuzz.ts",
     "eval:oracle": "tsx evals/oracle.ts",
     "eval:outside": "tsx evals/outside-agent.ts",
     "eval:understanding": "tsx evals/understanding.ts"

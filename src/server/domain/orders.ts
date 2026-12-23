@@ -12,7 +12,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, type Tx } from "../db/client";
 import { carts, orderEvents, orderPreviews, orders, type AddressSnapshot, type OrderItemSnapshot } from "../db/schema";
 import { acceptingOrders, catalog, freshRestaurant } from "./catalog";
-import { assertDelivers, cartHash, cartLines, getActiveCart, lockActiveCart, memberNames, type CartLine } from "./cart";
+import { assertDelivers, cartHash, cartLines, getActiveCart, lockActiveCart, memberNames, withSaid, type CartLine } from "./cart";
 import { haversineKm, orderEtaMinutes, roundKm, travelMinutes } from "./eta";
 import { TwiggyError } from "./errors";
 import { allergenWarnings, amountNeedsReconfirmation, checkDish, dietAllows, dietLabel, hostRulesForFriend, tighten, HIGH_VALUE_THRESHOLD, type Constraints } from "./guardrails";
@@ -96,7 +96,7 @@ function snapshotItems(lines: CartLine[], names: Map<string, string> = new Map()
 
 // ───────────── preview_order ─────────────
 
-export async function previewOrder(ctx: Ctx, opts: { extra?: Partial<Constraints>; budget_limit?: number } = {}) {
+export async function previewOrder(ctx: Ctx, opts: { extra?: Partial<Constraints>; budget_limit?: number; remember?: boolean } = {}) {
   const now = ctx.now ?? new Date();
   const profile = await getProfile(ctx.userId);
   const cart = await getActiveCart(ctx.userId);
@@ -113,13 +113,16 @@ export async function previewOrder(ctx: Ctx, opts: { extra?: Partial<Constraints
     throw new TwiggyError("RESTAURANT_CLOSED", status.reason!, { suggestions: ["Clear the cart and choose an open restaurant."] });
   }
   assertDelivers(profile, restaurant);
-  await assertLinesSafe(profile, lines, opts.extra);
+  const said = opts.remember ? withSaid(cart, { budget_limit: opts.budget_limit, allergens: opts.extra?.allergens }) : {};
+  // Kept even when this bill is refused, or the id of an older bill would still order the same food
+  if (opts.remember) await db.update(carts).set({ said }).where(eq(carts.id, cart.id));
+  await assertLinesSafe(profile, lines, said.allergens ? { ...opts.extra, allergens: said.allergens } : opts.extra);
 
   const { subtotal, deliveryFee, total } = pricing(lines.reduce((s, l) => s + l.dish.price * l.quantity, 0));
-  const limit = opts.budget_limit ?? opts.extra?.maxTotal;
+  const limit = opts.budget_limit ?? opts.extra?.maxTotal ?? said.maxTotal;
   if (limit != null && total > limit) {
     throw new TwiggyError("BUDGET_EXCEEDED", `The total ₹${total} is above the user's limit of ₹${limit}.`, {
-      suggestions: ["Reduce quantities or swap to cheaper dishes, then preview again."],
+      suggestions: ["Reduce quantities or swap to cheaper dishes, then preview again. If the user names a new amount, pass it as budget_limit."],
       details: { total, budget_limit: limit },
     });
   }
@@ -151,7 +154,7 @@ export async function previewOrder(ctx: Ctx, opts: { extra?: Partial<Constraints
     expiresAt,
   });
 
-  const warnings = [...allergenWarnings(profile.allergens)];
+  const warnings = allergenWarnings([...new Set([...profile.allergens, ...(opts.extra?.allergens ?? []), ...(said.allergens ?? [])])]);
   if (amount.overBudget) warnings.push(`₹${total} is above the user's usual budget of ₹${profile.defaultBudget}. Tell them both amounts when asking for confirmation. If they asked to stay within budget, change the cart instead.`);
   // Only possible when the host allowed it, but they should still see it on the bill
   const others = lines.flatMap((l, i) => (l.memberId && !dietAllows(profile.diet, toDishLike(l.dish)) ? [`${items[i].name} (added by ${items[i].added_by})`] : []));
@@ -206,7 +209,7 @@ export class ApprovalNeeded extends Error {
 export async function placeOrder(
   ctx: Ctx,
   input: { confirmation_id: string; confirm_high_value?: boolean },
-  opts: { extra?: Partial<Constraints>; via?: string; needsApproval?: boolean } = {},
+  opts: { extra?: Partial<Constraints>; via?: string; needsApproval?: boolean; remember?: boolean } = {},
 ) {
   const now = ctx.now ?? new Date();
   const confirmationId = (input.confirmation_id ?? "").trim();
@@ -259,7 +262,12 @@ export async function placeOrder(
         suggestions: ["Call preview_order again and show the user the updated summary with the new address."],
       });
     }
-    await assertLinesSafe(profile, lines, opts.extra, tx);
+    await assertLinesSafe(profile, lines, opts.remember && cart.said.allergens ? { ...opts.extra, allergens: cart.said.allergens } : opts.extra, tx);
+    if (opts.remember && cart.said.maxTotal != null && preview.total > cart.said.maxTotal) {
+      throw new TwiggyError("BUDGET_EXCEEDED", `The total ₹${preview.total} is above the limit of ₹${cart.said.maxTotal} the user gave for this cart.`, {
+        suggestions: ["Change the cart, or if the user names a new amount, pass it to preview_order as budget_limit."],
+      });
+    }
 
     if (preview.highValue && input.confirm_high_value !== true) {
       throw new TwiggyError(

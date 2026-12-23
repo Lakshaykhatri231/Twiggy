@@ -11,6 +11,7 @@ export async function POST(req: Request) {
     } catch {
       throw new OAuthError("invalid_client_metadata", "Body must be JSON.");
     }
+    if (!body || typeof body !== "object") throw new OAuthError("invalid_client_metadata", "Body must be a JSON object.");
     return oauthJson(await registerClient(body), 201);
   } catch (e) {
     return oauthFailure(e);

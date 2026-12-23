@@ -2,6 +2,7 @@
 import { isLanguage } from "@/lib/language";
 import { transcribe } from "@/server/agent/voice";
 import { rateLimit } from "@/server/auth/rate-limit";
+import { limitSpend } from "@/server/auth/spend";
 import { TwiggyError } from "@/server/domain/errors";
 import { withUser } from "@/server/http/route";
 
@@ -9,6 +10,7 @@ export const maxDuration = 30;
 
 export const POST = withUser(async ({ userId, req }) => {
   await rateLimit(`stt:${userId}`, 20, 60);
+  await limitSpend(req, "voice");
   const form = await req.formData();
   const audio = form.get("audio");
   const lang = form.get("lang");

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button, Field, Input } from "@/components/ui";
 import { ProfileFields, defaultDraft, type ProfileDraft } from "@/components/profile/profile-fields";
 import { api, ApiError } from "@/lib/api";
+import { nextPath } from "@/lib/next-path";
 
 /** `start` holds the diet and allergies picked on the home page. */
 export function SignupForm({ start }: { start: Partial<ProfileDraft> }) {
@@ -22,7 +23,7 @@ export function SignupForm({ start }: { start: Partial<ProfileDraft> }) {
     try {
       await api("/api/auth/signup", { method: "POST", json: { name, email, password, profile } });
       const next = new URLSearchParams(window.location.search).get("next");
-      window.location.assign(next && next.startsWith("/") && !next.startsWith("//") ? next : "/genie");
+      window.location.assign(nextPath(next, window.location.origin));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not create your account.");
       setBusy(false);

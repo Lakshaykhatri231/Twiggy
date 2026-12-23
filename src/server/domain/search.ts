@@ -1,3 +1,4 @@
+import { dictionary } from "./dictionary";
 import { catalog, presentRestaurantBase, acceptingOrders, type DishRow, type RestaurantRow } from "./catalog";
 import { allergenWarnings, checkDish, dietLabel, matchesPreferences, tighten, DELIVERY_RADIUS_KM, type Constraints, type DishLike } from "./guardrails";
 import { etaMinutes, haversineKm, roundKm } from "./eta";
@@ -46,7 +47,7 @@ export function tokens(text: string): string[] {
     .map(stem);
 }
 
-const SYNONYMS: Record<string, string[]> = {
+const SYNONYMS: Record<string, string[]> = dictionary({
   sweet: ["dessert"], mithai: ["dessert"], meetha: ["dessert"], dessert: ["dessert"],
   chinese: ["chinese"], indochinese: ["chinese"], noodle: ["noodle", "hakka"],
   biriyani: ["biryani"], biryani: ["biryani"], briyani: ["biryani"],
@@ -55,7 +56,7 @@ const SYNONYMS: Record<string, string[]> = {
   dosa: ["dosa"], idli: ["idli"], south: ["south"], north: ["north"], punjabi: ["north"],
   fish: ["fish", "seafood"], seafood: ["seafood"], prawn: ["prawn"], chicken: ["chicken"], mutton: ["mutton"],
   paneer: ["paneer"], rice: ["rice"], curry: ["curry", "masala"], thali: ["thali"],
-};
+});
 
 function expand(ts: string[]): string[][] {
   return ts.map((t) => [t, ...(SYNONYMS[t] ?? [])]);

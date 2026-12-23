@@ -35,7 +35,7 @@ function istClock(now: Date) {
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")} IST`;
 }
 
-export function buildInstructions(p: Profile, state: GenieState, cart: CartBrief, opts: { /** what the cart's restaurant sells, when the cart was filled outside this chat */ continuing?: CartMenu; group?: GroupBrief | null; clarifyReason?: string | null; usual?: string | null; language?: Language; agreed?: boolean; billOutdated?: boolean; intent?: Intent; now?: Date; cuisines?: string[] } = {}) {
+export function buildInstructions(p: Profile, state: GenieState, cart: CartBrief, opts: { /** what the cart's restaurant sells, when the cart was filled outside this chat */ continuing?: CartMenu; group?: GroupBrief | null; clarifyReason?: string | null; usual?: string | null; language?: Language; agreed?: boolean; billOutdated?: boolean; newRule?: boolean; intent?: Intent; now?: Date; cuisines?: string[] } = {}) {
   const now = opts.now ?? new Date();
   const c = state.constraints;
   const allergens = [...new Set([...p.allergens, ...c.allergens])];
@@ -59,6 +59,8 @@ export function buildInstructions(p: Profile, state: GenieState, cart: CartBrief
 
   const preview = state.lastPreview
     ? `A preview (₹${state.lastPreview.total}${state.lastPreview.highValue ? ", above ₹2,000" : ""}) was shown to the user on turn ${state.lastPreview.turn}; this is turn ${state.turn}.${opts.agreed ? ` The user has just agreed to it: call place_order now with confirmation_id "${state.lastPreview.id}". Don't preview again or ask again first; if Twiggy refuses, do what its message says.` : ""}`
+    : opts.newRule
+      ? "The user has just named an allergy, a diet or a limit that the bill shown earlier doesn't respect, so that bill is no longer valid. Say which dish or amount is the problem and offer to change the order. Nothing is ordered until they have seen a new bill from preview_order and agreed to it."
     : opts.billOutdated
       ? "The bill shown earlier is no longer valid: the cart changed after it (friends may have added food). In this turn preview_order runs first: its result is the real cart, so ignore the older bill in the chat and don't add its dishes again. If the user agreed, asked to order or asked for the bill, show every item of the new bill, say that it changed, and ask once whether to place it. If they asked for a change, make it and preview again."
       : "No order preview has been shown yet.";

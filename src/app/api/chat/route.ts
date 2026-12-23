@@ -3,6 +3,7 @@ import { consumeStream, createUIMessageStream, createUIMessageStreamResponse, to
 import { z } from "zod";
 import { LANGUAGES } from "@/lib/language";
 import { rateLimit } from "@/server/auth/rate-limit";
+import { limitSpend } from "@/server/auth/spend";
 import { requireSession } from "@/server/auth/session";
 import { verifyToken } from "@/server/auth/tokens";
 import { costUsd, loadConversation, modelId, runGenieTurn, textOf } from "@/server/agent/genie";
@@ -48,6 +49,7 @@ export async function POST(req: Request) {
       ({ userId, token } = await requireSession());
     }
     await rateLimit(`chat:${userId}`, 30, 60);
+    await limitSpend(req, "chat");
     const parsed = Body.safeParse(await readJson(req));
     if (!parsed.success) throw new TwiggyError("VALIDATION_ERROR", "Invalid chat message.");
     // Keep only the text: a file part could make the model SDK fetch any URL from this server, and a tool part is a forged result

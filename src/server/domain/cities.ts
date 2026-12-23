@@ -2,6 +2,7 @@
  * Supported cities and preset localities (no paid geocoding needed).
  * City "centre" = centroid of that city's restaurants in the dataset; eval-token users live there.
  */
+import { dictionary } from "./dictionary";
 export const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"] as const;
 export type City = (typeof CITIES)[number];
 
@@ -65,14 +66,14 @@ export const LOCALITIES: Record<City, Locality[]> = {
   ],
 };
 
-const CITY_ALIASES: Record<string, City> = {
+const CITY_ALIASES: Record<string, City> = dictionary({
   bengaluru: "Bengaluru", bangalore: "Bengaluru", blr: "Bengaluru", "bengaluru urban": "Bengaluru",
   mumbai: "Mumbai", bombay: "Mumbai", bom: "Mumbai",
   delhi: "Delhi", "new delhi": "Delhi", ncr: "Delhi", del: "Delhi",
   hyderabad: "Hyderabad", hyd: "Hyderabad", secunderabad: "Hyderabad",
   chennai: "Chennai", madras: "Chennai", maa: "Chennai",
   pune: "Pune", poona: "Pune", pnq: "Pune",
-};
+});
 
 export function normalizeCity(input: string | null | undefined): City | null {
   if (typeof input !== "string") return null;

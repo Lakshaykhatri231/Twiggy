@@ -72,7 +72,10 @@ Each rule is enforced in code, at the last possible moment, whatever the prompt 
 | The user really said yes | `placeOrderGate()` in `agent/gates.ts`. It reads the stored conversation, not what the model claims |
 | Above ₹2,000, ask again | `placeOrder()` needs `confirm_high_value`; in Genie the gate also needs a second message from the user |
 | Budget said in chat | A hard limit that only a new amount changes. The budget in the profile is a soft one: Genie asks again when a bill is above it |
+| Something new said after the bill | An allergy, a diet or a lower limit named after the bill makes that bill invalid (`billBroken()` in `agent/state.ts`), so an old yes can't use it |
+| Limits given by other apps | `carts.said` keeps a budget or allergy passed once through `/mcp` until the cart is emptied or ordered |
 | Restaurant text | `domain/sanitize.ts` removes instruction-like sentences and labels the rest as data. More importantly, no tool can change an address or a profile, so an injected "deliver to 221B Baker Street" has nothing to call |
+| Paid AI calls | Chat and voice have a limit per user, per address and per day (`auth/spend.ts`), because anyone can make a test user |
 | Closed restaurants | `is_open=false` always blocks, checked again when ordering |
 
 **Why does the confirmation id live in code?** Because the model breaks the rule when it is only in the prompt. In one early run it tried five times to place a large order after a single yes, with the rule in its instructions. The code refused each time (`evals/FAILURES.md`, section 4).

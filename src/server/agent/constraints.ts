@@ -9,7 +9,8 @@
 import { allergensIn, normalizeAllergens, type Allergen } from "../domain/allergens";
 import { stricterDiet } from "../domain/guardrails";
 import type { Diet } from "../domain/allergens";
-import { spokenNumbers, toLatin } from "../domain/hinglish";
+import { spokenNumbers } from "../domain/hinglish";
+import { plainText } from "../domain/plain-text";
 import { closestMenuWords } from "../domain/menu-words";
 
 export interface TurnConstraints {
@@ -23,56 +24,100 @@ export interface TurnConstraints {
   partySize?: number;
 }
 
-const NUM = String.raw`(?:₹|rs\.?|inr|rupees?)?\s*(\d{2,6})\s*(?:₹|rs\.?|\/-|rupees?|rupa(?:y|iy)[ea]|bucks)?`;
-
 function lower(t: string) {
-  return toLatin(t).toLowerCase().replace(/[।]/g, ".").replace(/[’']/g, "'").replace(/\s+/g, " ").trim();
+  return plainText(t).toLowerCase().replace(/[।]/g, ".").replace(/[’']/g, "'").replace(/\s+/g, " ").trim();
 }
 
-const AVOIDS = new RegExp(
+/** Something bad happens, or it is an allergy: every allergen in the sentence counts. */
+const REACTS = new RegExp(
   [
     String.raw`\b(?:all?erg\w*|alerg\w*|intoleran\w*|c(?:o)?eliacs?)\b`,
     String.raw`\b(?:makes?|made|get|gets|got)\b.{0,20}\b(?:sick|ill|rash|rashes|hives|unwell)\b`,
-    String.raw`\b(?:kills?|die|react|reacts|reaction|hospital|anaphyla\w*|sensitive to)\b`,
-    String.raw`\b(?:can't|cant|cannot|can not|don't|dont|do not|must not|mustn't|shouldn't|should not|never)\s+(?:have|eat|take|consume|tolerate|digest|touch)\b`,
-    String.raw`\b(?:nothing|not anything|avoid|avoiding|without|free (?:of|from))\b`,
+    // "to die for" and "I'd kill for a dosa" are the opposite
+    String.raw`\b(?:kills?|die)\b(?! for\b)|\b(?:react|reacts|reaction|hospital|anaphyla\w*|sensitive to)\b`,
     String.raw`\bse\s+(?:problem|dikkat|takleef|taklif|pareshani|reaction)\b`,
+  ].join("|"),
+);
+/** Not eating it: every allergen in the same part of the sentence counts. */
+const AVOIDS = new RegExp(
+  [
+    String.raw`\b(?:can't|cant|cannot|can not|don't|dont|do not|must not|mustn't|shouldn't|should not|never)\s+(?:have|eat|take|consume|tolerate|digest|touch)\b`,
     String.raw`\b(?:suit|hazam|pachta|pachti)\s+(?:\w+\s+)?(?:nahi|nahin|nai)\b|\b(?:nahi|nahin|nai)\s+(?:suit|hazam|pachta|pachti|khata|khati|kha sakta|kha sakti)\b`,
     String.raw`\b(?:wal[aei]|cheez|cheezein|khana)\b.{0,12}\b(?:mat|nahi|nahin)\b`,
   ].join("|"),
 );
+/** Only what comes after these words: "paneer without onion" is not about paneer. */
+const AVOIDS_NEXT = /\b(?:nothing|not anything|avoid|avoiding|without|free (?:of|from))\b(.*)$/;
 /** "I'm not allergic to milk", "don't avoid nuts" state no new rule. (They never remove one either.) */
-const NOT_ALLERGIC = /\b(?:not|no longer|isn't|aren't|don't|dont|never)\s+(?:\w+\s+)?(?:all?ergic|avoid)|\bno\s+(?:\w+\s+)?allerg(?:y|ies)\b/;
+const NOT_ALLERGIC = /\b(?:not|no longer|isn't|aren't|don't|dont|never)\s+(?!only|just)(?:\w+\s+)?(?:all?ergic|avoid)\b[^,.;!?]*?(?=[,.;!?]|\bbut\b|\bexcept\b|\band i\b|$)|\bno\s+(?:\w+\s+)?allerg(?:y|ies)\b/g;
+/** The start of a new request: "I don't eat chicken, get me a paneer roll" says nothing against paneer. */
+const REQUEST = /\b(?:get|give|add|order|want|need|show|bring|make|send|i|i'll|have|one|two|three|\d+|ek|do|teen|chahiye|de|dena|do|dikhao|bhejo|lao|mangao|just|only)\b/;
+
+/** The parts of a sentence that belong together: "no milk, eggs, or nuts" stays whole, a new request starts a new part. */
+function parts(sentence: string): string[] {
+  const out: string[] = [];
+  for (const piece of sentence.split(",")) {
+    const last = out.length - 1;
+    const goesOn = !REQUEST.test(piece) && piece.trim().split(" ").length <= 5 && allergensIn(piece).length > 0;
+    const pointsBack = /\b(?:them|it|those|that|these|both|unse|usse|isse|inse)\b/.test(piece) && AVOIDS.test(piece) && !allergensIn(piece).length;
+    if (last >= 0 && (goesOn || pointsBack)) out[last] += `, ${piece}`;
+    else out.push(piece);
+  }
+  return out;
+}
 
 /** Allergen phrases: "no peanuts", "allergic to soy", "without dairy", "nut-free", "peanut nahi", "anda mat daalna". */
-function extractAllergens(t: string): Allergen[] {
+function extractAllergens(text: string): Allergen[] {
+  const t = text.replace(NOT_ALLERGIC, " ");
   const found: string[] = [];
   const stopAt = String.raw`(?=[,.;!?]|\s(?:and|or|but|under|below|within|in|please|pls|i|that|for|with|from|ke|se|mein|ka|ki|order|delivered|arrives?)\b|$)`;
   const cue = new RegExp(String.raw`\b(?:no|without|allergic to|allergy to|allergies to|avoid|avoiding|free of|cannot eat|can't eat|cant eat|don't eat|dont eat|bina|except)\s+((?:[a-z_-]+)(?:\s*(?:,|and|or|&)\s*[a-z_-]+)*)` + stopAt, "g");
   for (const m of t.matchAll(cue)) found.push(...m[1].split(/\s*(?:,|\band\b|\bor\b|&)\s*/));
-  for (const m of t.matchAll(/\b([a-z_]+)[- ]free\b/g)) found.push(m[1]);
-  for (const m of t.matchAll(/\b([a-z_]+)\s+(?:bilkul\s+)?(?:nahi|nahin|nai|mat|na)\b/g)) found.push(m[1]);
+  for (const m of t.matchAll(/\b([a-z_]+)(?:[- ]free|less)\b/g)) found.push(m[1]);
+  for (const m of t.matchAll(/\b(nut|peanut|dairy|milk|lactose|gluten|wheat|egg|soy)free\b/g)) found.push(m[1]);
+  // "paneer nahi hai kya?" asks whether there is any
+  for (const m of t.matchAll(/\b([a-z_]+)\s+(?:bilkul\s+)?(?:nahi|nahin|nai|mat|na)\b(?!\s+(?:hai|hain|milega|milegi)\b)/g)) found.push(m[1]);
   for (const m of t.matchAll(/\b([a-z_]+)\s+(?:se\s+|ki\s+|ka\s+)?(?:allergy|allergic)\b/g)) found.push(m[1]);
   for (const m of t.matchAll(/\b([a-z_]+)\s+ke\s+(?:bina|bagair|bagar)\b/g)) found.push(m[1]);
   const words = found.map((w) => w.trim()).filter(Boolean);
-  // Any other way of saying it ("peanuts make me sick", "I can't have milk"): when a clause talks about a bad
-  // reaction or avoiding food, every allergen named in it counts. Avoiding too much is safer than too little.
-  const inClauses = t.split(/[.;!?]|\bbut\b|\bpar\b|\blekin\b/).flatMap((c) => (AVOIDS.test(c) && !NOT_ALLERGIC.test(c) ? allergensIn(c) : []));
-  return [...new Set([...normalizeAllergens(words).allergens, ...inClauses])].sort();
+  // Any other way of saying it ("peanuts make me sick", "I can't have milk"): when a part of the sentence talks about
+  // a bad reaction or avoiding food, every allergen named in it counts. Avoiding too much is safer than too little.
+  const inParts = t.split(/[.;!?]|\bbut\b|\bpar\b|\blekin\b/).flatMap((sentence) =>
+    parts(sentence).flatMap((p) => {
+      if (REACTS.test(p)) return allergensIn(p).length ? allergensIn(p) : allergensIn(sentence);
+      return AVOIDS.test(p) ? allergensIn(p) : allergensIn(p.match(AVOIDS_NEXT)?.[1] ?? "");
+    }),
+  );
+  return [...new Set([...normalizeAllergens(words).allergens, ...inParts])].sort();
 }
 
-function extractDiet(t: string): { diet?: Diet; implied: Allergen[] } {
+const VEG = "vegetarian|veg|shakahari";
+const ANY_DIET = `vegan|jain|eggetarian|eggitarian|${VEG}`;
+
+function extractDiet(text: string): { diet?: Diet; implied: Allergen[] } {
   const implied: Allergen[] = [];
   let diet: Diet | undefined;
   const set = (d: Diet) => (diet = diet ? stricterDiet(diet, d) : d);
-  if (/\b(i am|i'm|im|we are|we're|i eat|main|hum)\s+(?:a\s+|pure\s+|strict\s+|strictly\s+)?(vegan)\b/.test(t) || /\bvegan\b/.test(t)) {
+  const meat = String.raw`(?:non[- ]?veg(?:etarian)?|meat)`;
+  if (new RegExp(String.raw`\b(?:no|without|avoid|don't eat|dont eat|do not eat|can't eat|never eat|not eat)\s+(?:any\s+)?${meat}\b|\b${meat}\s+(?:bilkul\s+)?(?:nahi|nahin|mat|na)\b(?!\s+(?:hai|milega)\b)`).test(text)) set("veg");
+  const t = text
+    .replace(/\bnon[- ]?veg(?:etarians?|gie)?\b/g, " ")
+    // "I'm not a vegetarian", "main jain nahi hoon"
+    .replace(new RegExp(String.raw`\b(?:not|isn't|aren't|no longer|never)\s+(?:(?:a|an|pure|strict|strictly|really|even|been)\s+)*(?:${ANY_DIET})\b`, "g"), " ")
+    .replace(new RegExp(String.raw`\b(?:${ANY_DIET})\s+(?:nahi|nahin|nai)\b`, "g"), " ")
+    // "is butter chicken jain?" asks about a dish; "is there anything jain?" asks for jain food
+    .replace(new RegExp(String.raw`\b(?:is|are)\s+(?!there\b|any\b)[^,.;?]*\b(?:${ANY_DIET})\s*\?`, "g"), " ")
+    .replace(new RegExp(String.raw`\b(?:yeh?|woh?)\s+(?:${ANY_DIET})\s+hai(?:\s+kya)?\s*\?`, "g"), " ")
+    // "my friend is vegan but I want chicken"
+    .replace(new RegExp(String.raw`\b(?:my|our)\s+\w+\s+(?:is|are)\s+(?:a\s+)?(?:${ANY_DIET})[, ]+but\s+(?=i\b|i'm\b|for me\b)`, "g"), " ");
+  if (/\bvegan\b/.test(t)) {
     set("veg");
     implied.push("dairy", "egg");
   }
   if (/\bjain\b/.test(t)) set("jain");
-  if (/\b(i am|i'm|im|we are|we're|i eat|main|hum)\s+(?:a\s+|pure\s+|strict\s+|strictly\s+)?(vegetarian|veg|shakahari)\b/.test(t)) set("veg");
-  if (/\b(vegetarian|veg|shakahari)\s+(only|hi|food|meal|dinner|lunch|breakfast|options?|something|khana)\b/.test(t)) set("veg");
-  if (/\b(only|pure|strictly|sirf|shuddh)\s+(vegetarian|veg|shakahari)\b/.test(t)) set("veg");
+  if (new RegExp(String.raw`\b(i am|i'm|im|we are|we're|i eat|main|hum)\s+(?:a\s+|pure\s+|strict\s+|strictly\s+)?(${VEG})\b`).test(t)) set("veg");
+  if (new RegExp(String.raw`\b(${VEG})\s+(only|hi|food|meal|dinner|lunch|breakfast|options?|something|khana)\b`).test(t)) set("veg");
+  if (new RegExp(String.raw`\b(only|pure|strictly|sirf|shuddh)\s+(${VEG})\b`).test(t)) set("veg");
   if (/\b(a|some)\s+vegetarian\b/.test(t)) set("veg");
   if (/\b(eggetarian|eggitarian)\b/.test(t)) set("eggetarian");
   return { diet, implied };
@@ -83,35 +128,52 @@ function plainNumbers(t: string): string {
   return t.replace(/(\d),(?=\d{2,3}\b)/g, "$1").replace(/\b(\d{1,2}(?:\.\d)?)\s?k\b/g, (_m, n: string) => String(Math.round(Number(n) * 1000)));
 }
 
-function extractBudget(t: string): { maxTotal?: number; liftBudget?: boolean } {
-  if (/\b(no budget|budget (?:is )?(?:fine|ok|okay|doesn't matter|not an issue)|ignore (?:the )?budget|price (?:doesn't|does not) matter|any price|paisa matter nahi)\b/.test(t)) {
-    return { liftBudget: true };
-  }
-  const notTime = String.raw`(?!\d)(?!\s*(?:min|mins|minutes|km|people|log|persons?))`;
-  const pats = [
-    // "don't spend more than 300", "should not exceed 300", "300 se zyada nahi"
-    new RegExp(String.raw`\b(?:not|don't|dont|never|can't|cannot|no|shouldn't)\b[^.;,]{0,40}\b(?:more than|exceed|over|above|cross|beyond)\s*${NUM}${notTime}`),
-    new RegExp(String.raw`${NUM}\s*se\s+(?:zyada|jyada|zada|upar|oopar)\s+(?:\w+\s+)?(?:nahi|nahin|nai|mat|na)\b`),
-    new RegExp(String.raw`\blimit(?:\s+(?:is|of|hai))?\s*${NUM}${notTime}`),
-    new RegExp(String.raw`\b(?:cap|keep)\s+(?:\w+\s+){0,2}(?:at|to)\s*${NUM}${notTime}`),
-    // "I only have 200 rupees", "sirf 200 rupaye hain"
-    new RegExp(String.raw`\b(?:only|just|sirf|bas)\s+(?:have|got|spend)\s*${NUM}${notTime}`),
-    new RegExp(String.raw`\b(?:have|got|spend)\s+(?:only|just)\s*${NUM}${notTime}`),
-    new RegExp(String.raw`\b(?:sirf|bas|only)\s+(\d{2,6})\s*(?:₹|rs\b\.?|rupees?|rupa(?:y|iy)[ea])`),
-    new RegExp(String.raw`\b(?:under|below|within|less than|max(?:imum)?|upto|up to|not more than|budget(?: of| is)?|at most|tak)\s*${NUM}(?!\s*(?:min|mins|minutes|km|people|log|persons?))`),
-    new RegExp(String.raw`${NUM}\s*(?:ke andar|se kam|tak|ke niche|ke neeche|or less|max|budget)\b`),
-    // raising it to a named amount: "raise my budget to 300", "₹230 is fine", "250 chalega"
-    new RegExp(String.raw`\b(?:raise|increase|extend|make|set|change)\s+(?:my\s+|the\s+)?budget\s+(?:to\s*)?${NUM}`),
-    new RegExp(String.raw`${NUM}\s*(?:is\s+|toh\s+)?(?:fine|ok|okay|alright|chalega|chalegi|theek hai|thik hai)\b`),
-  ];
-  for (const re of pats) {
-    const m = t.match(re);
-    if (m) {
-      const n = Number(m[1]);
-      if (n >= 50 && n <= 100000) return { maxTotal: n };
+// An amount of money: not minutes, metres, calories, grams or people
+const AMOUNT = String.raw`(?:₹|\b(?:rs\b\.?|inr\b|rupees?\b))?\s*(\d{2,6})(?!\d|\s*(?:min|mins|minutes?|hours?|hrs?|km|kms|m|metres?|meters?|k?cal|k?cals|calories|g|gm|gms|grams?|kg|ml|people|log|persons?|items|dishes|plates|reviews|am|pm)\b|\s*%)(?:\s*(?:₹|(?:rs\b\.?|rupees?\b|rupa(?:y|iy)[ea]\b|bucks\b|inr\b)|\/-))?`;
+// "budget: 300", "max of 300", "budget is around 300", "between 200 and 400", "200-400"
+const LINK = String.raw`(?:[\s:=~-]|'s\b|\b(?:is|of|hai|be|around|about|roughly|approx|approximately|only|just|sirf|bas|to|at|set|total|the|a)\b)*`;
+const LOW_END = String.raw`(?:₹?\s*\d{2,6}\s*(?:-|–|to|and|se)\s*(?=₹?\s*\d))?`;
+const NO = String.raw`(?:nahi|nahin|nai|mat|na)`;
+
+const BUDGETS = [
+  // "don't spend more than 300", "nothing above 300", "300 se zyada nahi", "300 cross mat karna"
+  String.raw`\b(?:not|don't|dont|never|can't|cannot|no|nothing|shouldn't)\b[^.;,]{0,40}\b(?:more than|exceed|over|above|cross|beyond)\s*${AMOUNT}`,
+  String.raw`${AMOUNT}\s*(?:se\s+)?(?:zyada|jyada|zada|upar|oopar|cross|exceed)\s+(?:\w+\s+)?${NO}\b`,
+  String.raw`\b(?:budget|limit|cap|max|maximum|ceiling)\b${LINK}${LOW_END}${AMOUNT}`,
+  String.raw`\b(?:under|below|within|less th[ae]n|lesser than|cheaper than|lower than|upto|up to|at most|not more than|no more than|tak|between)\b${LINK}${LOW_END}${AMOUNT}`,
+  String.raw`<\s*=?\s*${AMOUNT}`,
+  String.raw`\b(?:cap|keep)\s+(?:\w+\s+){0,2}(?:at|to)\s*${AMOUNT}`,
+  // "I only have 200 rupees", "sirf 200", "mere paas 300 hai", "I want to spend 300"
+  String.raw`\b(?:only|just|sirf|bas)\s+(?:(?:have|got|spend)\s+)?${AMOUNT}`,
+  String.raw`\b(?:have|got|spend|spending)\s+(?:only\s+|just\s+|about\s+|around\s+)?${AMOUNT}`,
+  String.raw`\bpaas\s+(?:sirf\s+|bas\s+|only\s+)?${AMOUNT}`,
+  String.raw`${AMOUNT}\s*(?:total\s+|overall\s+)?(?:(?:ke )?(?:andar|under|niche|neeche)|se (?:kam|niche|neeche)|tak|mein|or (?:less|below|under|lower)|and (?:below|under)|max|maximum|tops|(?:ka |ki |is my |is the )?(?:budget|limit))\b`,
+  // a new amount: "raise my budget to 300", "₹230 is fine", "250 chalega", "actually make it 500"
+  String.raw`\b(?:raise|increase|extend|make|set|change)\s+(?:my\s+|the\s+)?budget\s+(?:to\s*)?${AMOUNT}`,
+  String.raw`\bmake (?:it|that)\s+${AMOUNT}`,
+  String.raw`${AMOUNT}\s*(?:is\s+|toh\s+)?(?:fine|ok|okay|alright|chalega|chalegi|theek hai|thik hai)\b`,
+].map((p) => new RegExp(p, "dg"));
+
+const LIFTS = /\b(no budget|budget (?:is )?(?:fine|ok|okay|doesn't matter|not an issue)|ignore (?:the |my )?budget|price (?:doesn't|does not) matter|any price|paisa matter nahi)\b/;
+
+/** The amount said last counts: "max 300, actually make it 500". */
+function extractBudget(t: string, people?: number): { maxTotal?: number; liftBudget?: boolean } {
+  let last: { at: number; n: number } | undefined;
+  for (const re of BUDGETS) {
+    for (const m of t.matchAll(re)) {
+      const [at, end] = m.indices![1];
+      let n = Number(m[1]);
+      const each = t.slice(end).match(/^\s*(?:rs\b\.?|rupees|rupaye|\/-)?\s*(?:for\s+)?(each|apiece|a piece|a head|a person|per (?:person|head|plate|dish|item|piece))\b/)?.[1];
+      // A price for one dish is not a limit for the order; a price for one person is, once we know how many they are
+      if (each && !(people && /person|head/.test(each))) continue;
+      if (each) n *= people!;
+      if (n >= 50 && n <= 100000 && (!last || at > last.at)) last = { at, n };
     }
   }
-  return {};
+  if (last) return { maxTotal: last.n };
+  // "don't ignore the budget" and "is any price ok?" drop nothing
+  const lifts = (t.match(/[^.;,!?]+[.;,!?]?/g) ?? []).some((c) => LIFTS.test(c) && !c.endsWith("?") && !/\b(?:don't|dont|do not|never|mat)\b/.test(c));
+  return lifts ? { liftBudget: true } : {};
 }
 
 function extractEta(t: string): number | undefined {
@@ -123,9 +185,11 @@ function extractEta(t: string): number | undefined {
   return n >= 10 && n <= 180 ? n : undefined;
 }
 
-function extractSpice(t: string): { minSpice?: number; maxSpice?: number } {
+function extractSpice(text: string): { minSpice?: number; maxSpice?: number } {
+  const t = text.replace(/\b(why|if) not\b/g, " "); // "why not something spicy" asks for spicy
   if (/\b(spicy|(?:teekh|tikh)[aie])\s+(?:bilkul\s+)?(nahi|nahin|mat|na)\b/.test(t)) return { maxSpice: 2 };
-  if (/\b(less|not|no|kam|without|non)[- ]?(spicy|teekha|tikha|hot|spice)\b|\bmild\b|\bbland\b/.test(t)) return { maxSpice: 2 };
+  if (/\b(?:not|don't|dont|do not|isn't|never)\s+(?:(?:make|want|be|it|too|very|that|so|really|anything|something|overly|extra|much|super|a|like)\s+)*(?:spicy|teekha|tikha|hot)\b(?! enough)/.test(t)) return { maxSpice: 2 };
+  if (/\b(less|not|no|kam|without|non)[- ]?(spicy|teekha|tikha|hot|spice)\b(?! enough)|\bmild\b|\bbland\b/.test(t)) return { maxSpice: 2 };
   if (/\b(extra|very|really|super|bahut|zyada)\s+(spicy|(?:teekh|tikh)[aie]|hot)\b/.test(t)) return { minSpice: 4 };
   if (/\b(spicy|(?:teekh|tikh)[aie]|chatpata|fiery)\b/.test(t)) return { minSpice: 3 };
   return {};
@@ -144,17 +208,25 @@ function extractPartySize(t: string): number | undefined {
   return n >= 2 && n <= 20 ? n : undefined;
 }
 
-export function extractTurnConstraints(text: string): TurnConstraints {
+/** The text without the names of dishes: "Kadai Paneer without onion" says nothing against paneer. */
+export function withoutDishNames(t: string, dishNames: readonly string[]): string {
+  for (const d of [...dishNames].sort((a, b) => b.length - a.length)) t = t.replaceAll(d.toLowerCase(), " · ");
+  return t;
+}
+
+/** `dishNames`: dishes we sell, so that a dish the user asks for is not read as an allergy. */
+export function extractTurnConstraints(text: string, dishNames: readonly string[] = []): TurnConstraints {
   const t = plainNumbers(spokenNumbers(lower(text)));
   const { diet, implied } = extractDiet(t);
-  const allergens = [...new Set([...extractAllergens(t), ...implied])].sort() as Allergen[];
+  const partySize = extractPartySize(t);
+  const allergens = [...new Set([...extractAllergens(withoutDishNames(t, dishNames)), ...implied])].sort() as Allergen[];
   return {
     allergens,
     diet,
-    ...extractBudget(t),
+    ...extractBudget(t, partySize),
     maxEtaMinutes: extractEta(t),
     ...extractSpice(t),
-    partySize: extractPartySize(t),
+    partySize,
   };
 }
 
@@ -173,7 +245,7 @@ const YES_PHRASES =
 export function isPlainYes(text: string, billTotal?: number): boolean {
   let t = plainNumbers(lower(text));
   if (billTotal != null) t = t.replace(new RegExp(String.raw`(?:₹|\brs\.?)?\s*\b${billTotal}\b\s*(?:rupees?|rs\b)?`), " ");
-  if (!t || t.includes("?")) return false;
+  if (!t || /[?👎❌✖🚫🙅✋🛑⛔]/u.test(t)) return false;
   const rest = t.replace(YES_PHRASES, "");
   return rest !== t && !/[\p{L}\p{N}]/u.test(rest);
 }

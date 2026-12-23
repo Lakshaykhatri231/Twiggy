@@ -1,0 +1,1 @@
+ALTER TABLE "carts" ADD COLUMN "said" jsonb DEFAULT '{}'::jsonb NOT NULL;

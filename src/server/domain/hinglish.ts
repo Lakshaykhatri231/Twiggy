@@ -9,6 +9,7 @@
  * Common food and ordering words come from a lexicon, so they land on the exact spellings the
  * rules know. Anything else is transliterated letter by letter.
  */
+import { dictionary } from "./dictionary";
 
 const DEVANAGARI = /[\u0900-\u097F]/;
 const DEVANAGARI_RUN = /[\u0900-\u097F\u200C\u200D]+/g;
@@ -117,18 +118,31 @@ export function isHinglish(text: string): boolean {
   return hits > 0 && hits / words.length >= 0.25;
 }
 
-const UNITS: Record<string, number> = {
+const UNITS: Record<string, number> = dictionary({
   ek: 1, do: 2, teen: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, cheh: 6, chhah: 6, saat: 7, aath: 8, nau: 9, das: 10, dedh: 1.5, dhai: 2.5, dhaai: 2.5,
   one: 1, a: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
-};
+});
 const UNIT = Object.keys(UNITS).join("|");
-const TENS: Record<string, number> = { pachaas: 50, pachas: 50, fifty: 50, twenty: 20, thirty: 30, forty: 40, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
-const HUNDREDS = new RegExp(`\\b(?:(${UNIT}|\\d)\\s+)?(sau|hundred|hazaar|hazar|hajar|thousand)\\b(?:\\s+(?:and\\s+)?(${Object.keys(TENS).join("|")})\\b)?`, "g");
+const ENGLISH_UNIT = "one|two|three|four|five|six|seven|eight|nine";
+const TEENS: Record<string, number> = dictionary({ eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, gyarah: 11, barah: 12, pandrah: 15 });
+const ENGLISH_TENS: Record<string, number> = dictionary({ twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 });
+const TENS: Record<string, number> = dictionary({ ...ENGLISH_TENS, pachaas: 50, pachas: 50, pachees: 25, pachis: 25, pachattar: 75, pachhattar: 75, bees: 20, tees: 30, chalis: 40, sattar: 70, assi: 80, nabbe: 90 });
+/** "saadhe teen sau" is 350, "sawa sau" is 125, "paune do sau" is 175 */
+const PART: Record<string, number> = dictionary({ sawa: 0.25, sava: 0.25, saadhe: 0.5, sadhe: 0.5, saade: 0.5, sade: 0.5, paune: -0.25, paun: -0.25 });
+const COUNT = `(?:(${Object.keys(PART).join("|")})\\s+)?(?:(${UNIT}|${Object.keys(TEENS).join("|")}|\\d{1,2})\\s+)?`;
+const REST = `(?:\\s+(?:and\\s+)?(${Object.keys(TENS).join("|")})\\b(?:[\\s-]+(${ENGLISH_UNIT})\\b)?)?`;
+const THOUSANDS = new RegExp(`\\b${COUNT}(?:hazaar|hazar|hajar|thousand)\\b(?:\\s+(?:and\\s+)?(${UNIT}|\\d)\\s+(?:sau|hundred)\\b)?${REST}`, "g");
+const HUNDREDS = new RegExp(`\\b${COUNT}(?:sau|hundred)\\b${REST}`, "g");
+/** "two fifty" for 250 */
+const SHORT = new RegExp(`\\b(${ENGLISH_UNIT})\\s+(${Object.keys(ENGLISH_TENS).join("|")})\\b(?!\\s+(?:min|mins|minutes?)\\b)`, "g");
 
-/** "teen sau" → "300", "dhai sau" → "250", "three hundred fifty" → "350". Expects lowercase text. */
+const count = (part?: string, unit?: string) => (unit ? (UNITS[unit] ?? TEENS[unit] ?? Number(unit)) : 1) + (part ? PART[part] : 0);
+const rest = (tens?: string, one?: string) => (tens ? TENS[tens] : 0) + (one ? UNITS[one] : 0);
+
+/** "teen sau" → "300", "saadhe teen sau" → "350", "one thousand five hundred" → "1500". Expects lowercase text. */
 export function spokenNumbers(t: string): string {
-  return t.replace(HUNDREDS, (_m, unit: string | undefined, scale: string, tens: string | undefined) => {
-    const n = unit ? (UNITS[unit] ?? Number(unit)) : 1;
-    return String(n * (/^(sau|hundred)$/.test(scale) ? 100 : 1000) + (tens ? TENS[tens] : 0));
-  });
+  return t
+    .replace(THOUSANDS, (_m, part, unit, hundreds, tens, one) => String(count(part, unit) * 1000 + (hundreds ? count(undefined, hundreds) * 100 : 0) + rest(tens, one)))
+    .replace(HUNDREDS, (_m, part, unit, tens, one) => String(count(part, unit) * 100 + rest(tens, one)))
+    .replace(SHORT, (_m, unit, tens) => String(UNITS[unit] * 100 + TENS[tens]));
 }

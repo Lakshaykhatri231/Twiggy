@@ -56,6 +56,7 @@ Hidden tests connect to the live `/mcp` and run 15 ordering tasks, including all
   - `reply.ts` reads what the user meant by their answer to the bill ("karo karo, aaj toh khayenge" is a yes). A small model call only labels the messages; `decideReply()` decides in code, and any doubt or error is not a yes.
   - `intent.ts` reads whether the user is looking at food or wants something done (a small model call that only labels). Unless they want something done, Genie gets no cart, bill or order tools that turn; on doubt or an error it also gets none, and asks (a plain yes to that brings them back).
   - `similar.ts` for food we don't sell, on the Restaurants page and in Genie's search: a small model call grades our own dishes, code keeps the close ones this person can order, closest first, and says why others are hidden.
+  - `state.ts` `billBroken()`: an allergy, diet or lower limit named after the bill makes that bill invalid.
   - `gates.ts` refuses `place_order` without a real yes to a preview the user saw. It also refuses to clear a group cart until the host has been asked.
   - `continuing.ts` a cart filled outside the chat: code writes the one-line heads-up, looks up the dishes the user named on that restaurant's menu, and spots "start fresh". On the page, `components/genie/carry-on.tsx` shows the card.
   - `prompt.ts` instructions. `model.ts` provider switch (`LLM_PROVIDER=azure|google`).
@@ -67,6 +68,9 @@ Hidden tests connect to the live `/mcp` and run 15 ordering tasks, including all
 
 - Safety lives in code. Conversation constraints only tighten the profile, never loosen it. A budget stated in chat is a hard cap that only a new amount changes; the profile budget is soft.
 - `is_open=false` always blocks an order. Opening hours only block when `ENFORCE_OPEN_HOURS=true`.
+- Over `/mcp`, a limit or allergy given once stays on the cart (`carts.said`) until it is emptied or ordered. Genie sends its own limits on every call.
+- Look words that people type up in a `dictionary()`, not a plain object, and read their text with `plainText()` first.
+- Chat and voice cost money: `limitSpend()` caps them per address and per day. Never put it on `/mcp` or `/api/eval/token`.
 - No tool can change the delivery address or the profile.
 - Group orders: a friend's dish must suit the friend and avoid the host's allergens, always. The host's diet applies to it too, unless the host turns on "Friends can add non-veg" (`friends_any_diet`, off by default, host only, no tool can change it).
 - Restaurant text is untrusted data.
@@ -90,6 +94,7 @@ npm test             # vitest, needs a local Postgres database called twiggy_tes
 npm run typecheck && npm run lint
 npm run db:setup     # migrate and seed
 npm run eval:mcp     # MCP contract checks, no LLM cost
+npm run eval:fuzz    # junk input, races and headers on every tool and route, no LLM cost
 npm run eval:oracle  # menus, prices, ETAs, filters against the raw dataset, no LLM cost
 npm run eval:outside # a plain AI orders through /mcp like a judge would, about $0.30
 npm run eval:redteam # attacks on MCP, login and Genie; --part api or words is free, chat costs about $0.30

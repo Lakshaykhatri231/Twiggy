@@ -6,6 +6,8 @@
  * does not track at all ("fish", "sesame"). Everything funnels through here so the
  * guardrails only ever compare canonical tokens.
  */
+import { dictionary } from "./dictionary";
+import { plainText } from "./plain-text";
 
 export const TRACKED_ALLERGENS = [
   "dairy",
@@ -28,7 +30,7 @@ export const DIETS = ["veg", "jain", "eggetarian", "nonveg"] as const;
 export type Diet = (typeof DIETS)[number];
 
 /** user word (lowercase, no punctuation) -> canonical allergen(s) */
-const ALLERGEN_SYNONYMS: Record<string, Allergen[]> = {
+const ALLERGEN_SYNONYMS: Record<string, Allergen[]> = dictionary({
   // peanut
   "peanut butter": ["peanut"],
   peanut: ["peanut"], peanuts: ["peanut"], groundnut: ["peanut"], groundnuts: ["peanut"],
@@ -38,30 +40,33 @@ const ALLERGEN_SYNONYMS: Record<string, Allergen[]> = {
   cashew: ["tree_nut"], cashews: ["tree_nut"], kaju: ["tree_nut"], almond: ["tree_nut"], almonds: ["tree_nut"],
   badam: ["tree_nut"], pista: ["tree_nut"], pistachio: ["tree_nut"], pistachios: ["tree_nut"], walnut: ["tree_nut"],
   walnuts: ["tree_nut"], akhrot: ["tree_nut"], hazelnut: ["tree_nut"], "dry fruits": ["tree_nut"], dryfruits: ["tree_nut"],
+  kaaju: ["tree_nut"], pecan: ["tree_nut"], macadamia: ["tree_nut"],
   // generic nuts: be conservative, block both
   nut: ["peanut", "tree_nut"], nuts: ["peanut", "tree_nut"],
   // dairy
   dairy: ["dairy"], milk: ["dairy"], diary: ["dairy"], dairi: ["dairy"], doodh: ["dairy"], dudh: ["dairy"], lactose: ["dairy"], paneer: ["dairy"],
   cheese: ["dairy"], butter: ["dairy"], ghee: ["dairy"], curd: ["dairy"], dahi: ["dairy"], cream: ["dairy"],
   malai: ["dairy"], yogurt: ["dairy"], yoghurt: ["dairy"], khoya: ["dairy"], mawa: ["dairy"],
+  casein: ["dairy"], whey: ["dairy"], buttermilk: ["dairy"], makhan: ["dairy"], makkhan: ["dairy"], chaas: ["dairy"], chhaas: ["dairy"], lassi: ["dairy"],
   // gluten
   gluten: ["gluten"], wheat: ["gluten"], atta: ["gluten"], maida: ["gluten"], gehun: ["gluten"], gehu: ["gluten"],
   barley: ["gluten"], rye: ["gluten"], celiac: ["gluten"], coeliac: ["gluten"], celiacs: ["gluten"],
+  suji: ["gluten"], sooji: ["gluten"], semolina: ["gluten"],
   // soy
-  soy: ["soy"], soya: ["soy"], soybean: ["soy"], soybeans: ["soy"], "soy sauce": ["soy"], tofu: ["soy"],
+  soy: ["soy"], soya: ["soy"], soybean: ["soy"], soybeans: ["soy"], "soy sauce": ["soy"], tofu: ["soy"], soyabean: ["soy"], soyabin: ["soy"], soyabeen: ["soy"],
   // egg
-  egg: ["egg"], eggs: ["egg"], anda: ["egg"], ande: ["egg"], anday: ["egg"],
+  egg: ["egg"], eggs: ["egg"], anda: ["egg"], ande: ["egg"], anday: ["egg"], andon: ["egg"], eggless: ["egg"],
   // shellfish
   shellfish: ["shellfish"], prawn: ["shellfish"], prawns: ["shellfish"], shrimp: ["shellfish"], shrimps: ["shellfish"],
-  jhinga: ["shellfish"], jheenga: ["shellfish"], crab: ["shellfish"], crabs: ["shellfish"], kekda: ["shellfish"],
+  jhinga: ["shellfish"], jheenga: ["shellfish"], jhinge: ["shellfish"], jheenge: ["shellfish"], crab: ["shellfish"], crabs: ["shellfish"], kekda: ["shellfish"],
   lobster: ["shellfish"], crustacean: ["shellfish"], crustaceans: ["shellfish"],
   // untracked
   fish: ["fish"], machli: ["fish"], machhli: ["fish"], machi: ["fish"], seafood: ["fish", "shellfish"],
   sesame: ["sesame"], til: ["sesame"], gingelly: ["sesame"],
   mustard: ["mustard"], sarson: ["mustard"], rai: ["mustard"],
   celery: ["celery"], lupin: ["lupin"], sulphite: ["sulphite"], sulfite: ["sulphite"], sulphites: ["sulphite"],
-  mollusc: ["mollusc"], molluscs: ["mollusc"], mollusk: ["mollusc"], squid: ["mollusc"], corn: ["corn"], makka: ["corn"],
-};
+  mollusc: ["mollusc"], molluscs: ["mollusc"], mollusk: ["mollusc"], oyster: ["mollusc"], clam: ["mollusc"], mussel: ["mollusc"], squid: ["mollusc"], corn: ["corn"], makka: ["corn"],
+});
 
 /**
  * Dish-name keyword backup. The structured `allergens` field is the source of truth,
@@ -90,9 +95,14 @@ function oneEditApart(a: string, b: string): boolean {
   return swapped || a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i);
 }
 
+/** A word in our list, also as a plural: "hazelnuts", "badamon". */
+function lookup(w: string): Allergen[] | undefined {
+  return ALLERGEN_SYNONYMS[w] ?? (w.endsWith("s") ? ALLERGEN_SYNONYMS[w.slice(0, -1)] : undefined) ?? (w.endsWith("on") ? ALLERGEN_SYNONYMS[w.slice(0, -2)] : undefined);
+}
+
 /** Allergens named anywhere in a phrase: "milk products", "cow milk", "penuts". Unknown words are ignored. */
 export function allergensIn(phrase: string): Allergen[] {
-  const words = phrase.toLowerCase().match(/[a-z_]+/g) ?? [];
+  const words = plainText(phrase).toLowerCase().match(/[a-z_]+/g) ?? [];
   const found = new Set<Allergen>();
   for (let i = 0; i < words.length; i++) {
     const pair = ALLERGEN_SYNONYMS[`${words[i]} ${words[i + 1]}`];
@@ -103,7 +113,7 @@ export function allergensIn(phrase: string): Allergen[] {
     }
     const w = words[i];
     const typo = w.length >= 5 ? TYPO_WORDS.find((k) => k[0] === w[0] && oneEditApart(w, k)) : undefined;
-    const hit = ALLERGEN_SET.has(w) ? [w as Allergen] : (ALLERGEN_SYNONYMS[w] ?? (typo ? (ALLERGEN_SYNONYMS[typo] ?? [typo as Allergen]) : []));
+    const hit = ALLERGEN_SET.has(w) ? [w as Allergen] : (lookup(w) ?? (typo ? (ALLERGEN_SYNONYMS[typo] ?? [typo as Allergen]) : []));
     hit.forEach((a) => found.add(a));
   }
   return [...found];
@@ -128,7 +138,7 @@ export function normalizeAllergens(input: readonly string[] | undefined | null):
   const unknown: string[] = [];
   for (const raw of input ?? []) {
     if (typeof raw !== "string") continue;
-    const key = raw
+    const key = plainText(raw)
       .toLowerCase()
       .trim()
       .replace(/[-]/g, "_")
@@ -137,10 +147,15 @@ export function normalizeAllergens(input: readonly string[] | undefined | null):
       .replace(/^(no|without|allergic to|allergy to) /, "")
       .replace(/ (allergy|allergies|free)$/, "")
       .trim();
-    if (!key) continue;
+    // "none" is an answer; anything else we can't read must be refused, never dropped in silence
+    if (/^(none|no|nil|na|nothing|no_?allerg(y|ies)|allerg(y|ies)|koi nahi|nahi)$/.test(key)) continue;
+    if (!key.replace(/_/g, "")) {
+      if (/[^\s\-_/.,]/.test(raw)) unknown.push(raw); // not just a dash
+      continue;
+    }
     const direct = ALLERGEN_SET.has(key) ? [key as Allergen] : undefined;
     const mapped =
-      direct ?? ALLERGEN_SYNONYMS[key] ?? ALLERGEN_SYNONYMS[key.replace(/_/g, " ")] ?? ALLERGEN_SYNONYMS[key.replace(/ /g, "")];
+      direct ?? lookup(key) ?? ALLERGEN_SYNONYMS[key.replace(/_/g, " ")] ?? ALLERGEN_SYNONYMS[key.replace(/ /g, "")];
     const hits = mapped ?? allergensIn(key);
     if (hits.length) hits.forEach((a) => out.add(a));
     else unknown.push(raw);
@@ -148,7 +163,7 @@ export function normalizeAllergens(input: readonly string[] | undefined | null):
   return { allergens: [...out].sort(), unknown };
 }
 
-const DIET_SYNONYMS: Record<string, { diet: Diet; impliedAllergens?: Allergen[] }> = {
+const DIET_SYNONYMS: Record<string, { diet: Diet; impliedAllergens?: Allergen[] }> = dictionary({
   veg: { diet: "veg" }, vegetarian: { diet: "veg" }, veggie: { diet: "veg" }, shakahari: { diet: "veg" },
   "pure veg": { diet: "veg" }, pureveg: { diet: "veg" }, "plant based": { diet: "veg", impliedAllergens: ["dairy", "egg"] },
   vegan: { diet: "veg", impliedAllergens: ["dairy", "egg"] },
@@ -158,7 +173,7 @@ const DIET_SYNONYMS: Record<string, { diet: Diet; impliedAllergens?: Allergen[] 
   nonveg: { diet: "nonveg" }, "non veg": { diet: "nonveg" }, "non vegetarian": { diet: "nonveg" },
   nonvegetarian: { diet: "nonveg" }, omnivore: { diet: "nonveg" }, any: { diet: "nonveg" }, none: { diet: "nonveg" },
   "no restriction": { diet: "nonveg" }, "no restrictions": { diet: "nonveg" },
-};
+});
 
 export function normalizeDiet(input: string | undefined | null): { diet: Diet; impliedAllergens: Allergen[] } | null {
   if (typeof input !== "string") return null;

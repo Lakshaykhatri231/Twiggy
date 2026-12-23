@@ -1,11 +1,12 @@
-import { isTwiggyError, TwiggyError } from "../domain/errors";
+import { badText, isTwiggyError, TwiggyError } from "../domain/errors";
 
 export function json(data: unknown, init: ResponseInit = {}) {
   return Response.json(data, { ...init, headers: { "Cache-Control": "no-store", ...(init.headers ?? {}) } });
 }
 
 /** Uniform JSON error responses for route handlers. */
-export function errorResponse(e: unknown, extraHeaders: Record<string, string> = {}) {
+export function errorResponse(error: unknown, extraHeaders: Record<string, string> = {}) {
+  const e = badText(error) ?? error;
   if (isTwiggyError(e)) return json(e.toJSON(), { status: e.status, headers: extraHeaders });
   console.error("[api] unhandled", e);
   return json({ error: { code: "INTERNAL", message: "Unexpected server error." } }, { status: 500, headers: extraHeaders });
