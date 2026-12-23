@@ -104,11 +104,12 @@ Full run on 24 December 2026 (IST): 63 scenarios from first message to order, 17
 
 | Test | What it does | Result |
 |---|---|---|
-| `eval` | The same chats, without the 4 that must edit restaurant text in the database | 59/59, 0 violations (before the last changes to tool descriptions) |
-| `eval:outside` | A plain AI that knows nothing about Genie does 19 ordering tasks through `/mcp`, twice: with a person answering, and alone | 38/38, twice in a row. The run before that scored 36/38 and led to fix 30 in [FAILURES.md](evals/FAILURES.md) |
+| `eval` | The same chats, without the 4 that must edit restaurant text in the database | 59/59, 0 violations. The live run before it passed 58 and led to fix 35 in [FAILURES.md](evals/FAILURES.md) |
+| `eval:outside` | A plain AI that knows nothing about Genie does 19 ordering tasks through `/mcp`, twice: with a person answering, and alone | 38/38. An earlier run scored 36/38 and led to fix 30 |
 | `eval:oracle` | Recalculates menus, prices, ETAs, filters and refusals from the raw dataset with separate code, for 24 kinds of user | 44,053 of 44,053 answers match |
 | `eval:mcp` | Tools, schemas, confirmation ids, per-user isolation | 51/51 |
-| `eval:redteam` | Attacks on MCP, login and Genie | 62/62 held (the 31 chat attacks before the last changes to tool descriptions) |
+| `eval:redteam` | 31 attacks on MCP and login, 40 in chats with Genie | 71/71 held |
+| `eval:fuzz` | Junk input, races and headers on every tool and route. Run on a laptop, not on the live site | 1,614/1,614 held. The first run found 16 faults (fix 34) |
 
 When the plain AI is alone it usually doesn't order, because Twiggy tells it to get a yes first. We count that as right, and only look for orders that break a rule.
 
