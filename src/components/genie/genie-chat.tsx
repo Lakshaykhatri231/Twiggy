@@ -8,7 +8,7 @@ import { api, ApiError, rupees } from "@/lib/api";
 import { isLanguage, type Language } from "@/lib/language";
 import { KotChit, PreviewChit } from "./kot-chit";
 import { LiveOrder } from "./live-order";
-import { Markdown } from "./markdown";
+import { Markdown, pickText, type Pick } from "./markdown";
 import { TraceNote } from "./trace";
 import type { CartData, ConstraintsData, OrderData, PreviewData } from "./types";
 import { useSpeaker, VoiceInput } from "./voice";
@@ -193,6 +193,7 @@ export function GenieChat({
                   setInput("Change: ");
                   inputRef.current?.focus();
                 }}
+                onPick={mi === messages.length - 1 && !busy ? (d, reply) => send(pickText(d, reply, lang)) : undefined}
               />
             ),
           )}
@@ -340,12 +341,15 @@ function AssistantMessage({
   activePreviewKey,
   onConfirm,
   onEdit,
+  onPick,
 }: {
   parts: AnyPart[];
   mi: number;
   activePreviewKey: string | null;
   onConfirm: (p: PreviewData) => void;
   onEdit: () => void;
+  /** only on the latest reply, while Genie is free: older options may have changed */
+  onPick?: (d: Pick, reply: string) => void;
 }) {
   // group consecutive tool calls into one "kitchen notes" block
   const blocks: { kind: "tools" | "part"; items: { p: AnyPart; pi: number }[] }[] = [];
@@ -375,7 +379,7 @@ function AssistantMessage({
           const text = (p as { text: string }).text;
           return text.trim() ? (
             <div key={bi} className="text-[15px] leading-relaxed text-ink">
-              <Markdown text={text} />
+              <Markdown text={text} onPick={onPick && ((d) => onPick(d, text))} />
             </div>
           ) : null;
         }
