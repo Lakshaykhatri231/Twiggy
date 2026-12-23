@@ -110,7 +110,7 @@ describe("asking for a past order", () => {
   });
 });
 
-it.each(["What’s good for a rainy evening?", "barish mein kya accha rahega", "बारिश में क्या अच्छा रहेगा", "something for this weather"])("'%s' needs no question first", (t) => {
+it.each(["What’s good for the weather right now?", "What’s good for a rainy evening?", "barish mein kya accha rahega", "बारिश में क्या अच्छा रहेगा", "something for this weather"])("'%s' needs no question first", (t) => {
   expect(needsClarification(t, { hasHistory: false, cartEmpty: true, hasPastOrders: false })).toBeNull();
 });
 

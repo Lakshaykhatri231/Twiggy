@@ -477,7 +477,7 @@ function Welcome({ firstName, sugg, profile, onPick }: { firstName: string | nul
     "Something spicy under ₹300, delivered in 30 minutes",
     "Biryani for 4 people under ₹1,200",
     "Kuch meetha chahiye, 150 ke andar",
-    "What’s good for a rainy evening?",
+    "What’s good for the weather right now?",
   ];
   return (
     <div className="pt-8 sm:pt-14">
