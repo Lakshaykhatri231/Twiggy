@@ -204,3 +204,9 @@ Food can be added on the menu pages before Genie is opened. Trying that with liv
 Placing an order, filling a group cart and clearing a cart each hold one database connection for their transaction, and some steps inside asked for a second one. With a pool of 5, five people at once each held one and waited for another, until all of them failed. Every test before this used the app a few people at a time.
 
 **Change:** everything inside a transaction now uses that transaction's connection. `tests/integration/concurrency.test.ts` has 12 people do all three at once; it failed before the fix.
+
+## 27. "Biryani" in Bengaluru led to a dessert place
+
+Bengaluru has no biryani in the dataset, but it has a restaurant called "Biryani Express 31", which sells desserts. Search ignored restaurant names when the words name a food, but only if that city sells the food. Where it doesn't, the name matched and Genie said it had "found one place with biryani".
+
+**Change:** a food sold in any city counts as a food. When the user's city doesn't have it, search returns `sold_in_cities`, Genie and the Restaurants page say so, and only really similar dishes are offered. The full restaurant name still finds the restaurant.

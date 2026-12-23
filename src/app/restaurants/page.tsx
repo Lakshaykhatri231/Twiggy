@@ -40,7 +40,7 @@ export default async function RestaurantsPage({ searchParams }: PageProps<"/rest
           ))}
         </>
       ) : (
-        <SearchMessage query={filters.query} match={match} hidden={hidden} dishes={[...new Set(shown.flatMap((r) => r.top_matches.map((d) => d.name.split(" (")[0])))]} />
+        <SearchMessage query={filters.query ?? (res.sold_in_cities.length ? filters.cuisine : undefined)} city={res.city} elsewhere={res.sold_in_cities} match={match} hidden={hidden} dishes={[...new Set(shown.flatMap((r) => r.top_matches.map((d) => d.name.split(" (")[0])))]} />
       )}
 
       <ul className="mt-6 grid gap-6 md:grid-cols-2">
@@ -100,11 +100,13 @@ export default async function RestaurantsPage({ searchParams }: PageProps<"/rest
 }
 
 /** Said plainly when the search has no exact match, so similar food never passes for what was asked. */
-function SearchMessage({ query, match, hidden, dishes }: { query?: string; match: PageSearch["match"]; hidden: PageSearch["hidden"]; dishes: string[] }) {
+function SearchMessage({ query, match, hidden, dishes, city, elsewhere }: { city: string; elsewhere: string[]; query?: string; match: PageSearch["match"]; hidden: PageSearch["hidden"]; dishes: string[] }) {
   const title = !query
     ? "No restaurant fits these filters."
     : match === "unchecked"
       ? `We couldn’t check for “${query}” just now. Please search again.`
+      : elsewhere.length
+      ? `There’s no “${query}” in ${city} yet. We have it in ${new Intl.ListFormat("en-IN").format(elsewhere)}.`
       : match === "unavailable" || match === "exact"
       ? `Nothing for “${query}” fits your diet, allergies, area and filters right now.`
       : dishes.length

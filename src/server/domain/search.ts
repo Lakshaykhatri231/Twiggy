@@ -4,7 +4,7 @@ import { etaMinutes, haversineKm, roundKm } from "./eta";
 import { normalizeAllergens, prettyAllergen, TRACKED_ALLERGENS, UNTRACKED_ALLERGENS, type Allergen } from "./allergens";
 import { getProfile, profileConstraints, type Profile } from "./profile";
 import { TwiggyError } from "./errors";
-import { normalizeCity } from "./cities";
+import { CITIES, normalizeCity } from "./cities";
 import { toLatin } from "./hinglish";
 import { closestMenuWords } from "./menu-words";
 
@@ -121,6 +121,12 @@ function scoreTokens(queryGroups: string[][], haystack: Set<string>): number {
 
 function restaurantNameTokens(r: RestaurantRow) {
   return new Set(tokens(`${r.name} ${r.id}`));
+}
+
+/** The cities where some dish has all of these words in its name or cuisine. */
+function citiesSelling(groups: string[][], snap: Awaited<ReturnType<typeof catalog>>): string[] {
+  if (!groups.length) return [];
+  return CITIES.filter((city) => snap.restaurants.some((r) => r.city === city && (snap.dishesByRestaurant.get(r.id) ?? []).some((d) => scoreTokens(groups, dishTokens(d, r)) >= 0.99)));
 }
 
 /** Said in words here, because the model kept turning the number into wrong ones ("no spice" for level 1). */
@@ -275,10 +281,12 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
   const wanted = input.dish_names && new Map(input.dish_names.map((n, i) => [n, 1 - i * 0.05]));
 
   // "dosa" asks for the dish, not for "Dosa Junction 97", which sells none. A number, or a word that no dish has, means a name.
-  const asksForDish =
-    qGroups.length > 0 &&
-    !/\d/.test(q) &&
-    snap.restaurants.some((r) => r.city === profile.city && (snap.dishesByRestaurant.get(r.id) ?? []).some((d) => scoreTokens(qGroups, dishTokens(d, r)) >= 0.99));
+  // Every city counts: no biryani in Bengaluru must not turn "biryani" into a search for "Biryani Express 31", a dessert place.
+  const qCities = /\d/.test(q) ? [] : citiesSelling(qGroups, snap);
+  const asksForDish = qCities.length > 0;
+  const foodCities = q ? qCities : citiesSelling(dishGroups.length ? dishGroups : meaningfulGroups(cuisine ?? "", snap), snap);
+  /** where the food they named is sold, when that is only in other cities */
+  const soldInCities = foodCities.includes(profile.city) ? [] : foodCities;
 
   let excludedForSafety = 0;
   const results = [];
@@ -420,6 +428,9 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
     );
   }
   notes.push(...unsafeNamedDishes(new Set([...qGroups, ...dishGroups].map((g) => g[0])), profile.city, snap, c));
+  if (soldInCities.length) {
+    notes.push(`No restaurant in ${profile.city} sells "${(q || input.dish_query || input.cuisine || "").slice(0, 60)}". Twiggy has it only in ${soldInCities.join(", ")}. Say that this is the reason, not the user's diet or budget, before offering anything else.`);
+  }
   const alternatives = results.length ? [] : closestDishes([...qGroups, ...dishGroups], cuisine, profile, snap, c, now);
   if (alternatives.length) notes.push(`Closest dishes Twiggy can deliver: ${alternatives.map((a) => `${a.name} ₹${a.price} from ${a.restaurant_name}`).join("; ")}. Offer these.`);
   if (!results.length) {
@@ -440,6 +451,7 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
     total: results.length,
     words_matched: wordsMatched,
     unmatched_words: unmatched,
+    sold_in_cities: soldInCities,
     results: results.slice(0, limit).map(({ _sortPrice, ...r }) => {
       void _sortPrice;
       return r;

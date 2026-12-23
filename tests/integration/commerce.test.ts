@@ -365,6 +365,21 @@ describe("search understands how people name dishes", () => {
     const safe = await searchRestaurants(allergic, { dish_query: "paneer biryani" });
     for (const a of safe.alternatives ?? []) expect(a.name).not.toMatch(/paneer/i);
   });
+  it("doesn't pass off a restaurant's name as food that the city doesn't have", async () => {
+    const u = await makeUser({ diet: "nonveg", allergens: [], city: "Bengaluru" });
+    for (const input of [{ query: "biryani" }, { query: "बिरयानी" }, { dish_query: "veg dum biryani" }, { cuisine: "Biryani" }]) {
+      const r = await searchRestaurants(u, input);
+      expect(r.results.filter((x) => x.relevance >= 0.99 || x.id === "R031"), JSON.stringify(input)).toEqual([]);
+      expect(r.sold_in_cities, JSON.stringify(input)).toEqual(["Mumbai", "Hyderabad", "Chennai"]);
+      expect(r.notes.join(" ")).toContain("only in Mumbai, Hyderabad, Chennai");
+    }
+    // the restaurant itself is still found by its name
+    for (const query of ["Biryani Express 31", "Biryani Express"]) expect((await searchRestaurants(u, { query })).results[0].id, query).toBe("R031");
+    const there = await searchRestaurants(await makeUser({ diet: "veg", allergens: [], city: "Hyderabad" }), { query: "biryani" });
+    expect(there.sold_in_cities).toEqual([]);
+    for (const r of there.results) for (const d of r.top_matches) expect(`${d.name} ${r.cuisine}`).toMatch(/biryani/i);
+    expect((await searchRestaurants(u, { query: "sushi" })).sold_in_cities).toEqual([]);
+  });
   it("says why a named dish is missing when it is unsafe", async () => {
     const u = await makeUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
     const r = await searchRestaurants(u, { query: "dabeli" });

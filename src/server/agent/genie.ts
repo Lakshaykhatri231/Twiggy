@@ -186,8 +186,9 @@ function wrapTools(userId: string, raw: ToolSet, getState: () => GenieState, set
           if (name === "search_restaurants" && !result.isError && result.structuredContent) {
             // Food we don't sell: only really similar dishes, or none. The same filters go along on every search.
             const { query, dish_query, cuisine, ...filters } = args;
-            void cuisine; // the model's guess at where such food would be
-            const words = [...new Set([query, dish_query].filter(Boolean).map(String))].join(" ");
+            const elsewhere = Boolean((result.structuredContent.sold_in_cities as string[] | undefined)?.length);
+            // the cuisine is the model's guess at where such food would be, unless it is all that was searched for
+            const words = [...new Set([query, dish_query].filter(Boolean).map(String))].join(" ") || (elsewhere ? String(cuisine ?? "") : "");
             const structuredContent = await similarForGenie(
               { userId },
               filters,

@@ -159,11 +159,12 @@ type Dish = { dish_id: string };
 type Result = { id: string; accepting_orders?: boolean; top_matches?: Dish[] } & Record<string, unknown>;
 
 /**
- * The same rule for Genie. When its search had words that match nothing we sell, the list it got is swapped for
+ * The same rule for Genie. When its search had words that match nothing we sell, or only in other cities, the list it got is swapped for
  * really similar dishes, closest first, or for nothing. `search` is the MCP tool itself, so every check runs on them again.
  */
 export async function similarForGenie(ctx: Ctx, filters: SearchInput, found: Record<string, unknown>, words: string, search: (dish: string) => Promise<Record<string, unknown> | null>, onUsage: OnUsage): Promise<Record<string, unknown>> {
-  if (!words || !(found.unmatched_words as string[] | undefined)?.length) return found;
+  const elsewhere = (found.sold_in_cities as string[] | undefined) ?? [];
+  if (!words || (!(found.unmatched_words as string[] | undefined)?.length && !elsewhere.length)) return found;
   const s = await findSimilar(ctx, filters, words, onUsage);
   if (s.kind !== "food" || (s.same.length && found.words_matched)) return found;
 
@@ -184,7 +185,7 @@ export async function similarForGenie(ctx: Ctx, filters: SearchInput, found: Rec
   if (s.same.length && results.length) return swap(`These are Twiggy's dishes for "${words}".`);
 
   const hidden = s.hidden.length ? ` Hidden because they are not safe for this user: ${s.hidden.map((h) => `${h.name} (${h.why})`).join(", ")}. Mention that reason in a few words and never offer them.` : "";
-  const why = s.sold ? `Twiggy has "${words}", but not for this user here and now.` : `Twiggy doesn't sell "${words}" at all. That is the reason, not the user's diet, budget or city.`;
+  const why = elsewhere.length ? `No restaurant in ${String(found.city)} sells "${words}"; Twiggy has it only in ${elsewhere.join(", ")}. That is the reason, not the user's diet or budget: say so.` : s.sold ? `Twiggy has "${words}", but not for this user here and now.` : `Twiggy doesn't sell "${words}" at all. That is the reason, not the user's diet, budget or city.`;
   const note = results.length
     ? `${why} These results are the only similar dishes, closest first: say in one line that it isn't available, then show them in this order as similar, not as the same thing, and ask if they want to try one. Don't add one unasked, and don't offer other dishes.`
     : `${why} Nothing similar is available either. Say so plainly and ask what else they feel like. Don't offer unrelated dishes and don't search for them.`;
