@@ -4,7 +4,7 @@ import { Pool } from "pg";
 import { seedCatalog } from "../src/server/db/seed";
 
 export default async function setup() {
-  const url = process.env.TEST_DATABASE_URL ?? "postgres://lakshaykhatri@localhost:5432/twiggy_test";
+  const url = process.env.TEST_DATABASE_URL ?? "postgres://localhost:5432/twiggy_test";
   const pool = new Pool({ connectionString: url });
   const db = drizzle(pool);
   await migrate(db, { migrationsFolder: "drizzle" });

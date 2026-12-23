@@ -1,0 +1,47 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: twiggy_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres@localhost:5432/twiggy_test
+      DATABASE_URL: postgres://postgres@localhost:5432/twiggy_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx next typegen
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      # The MCP contract (tools, confirmation ids, isolation) and the API attacks need no LLM
+      - name: MCP contract and API attacks against the built app
+        run: |
+          npm run start > server.log 2>&1 &
+          timeout 60 sh -c 'until curl -sf http://localhost:3000/login > /dev/null; do sleep 1; done'
+          npm run eval:mcp
+          npm run eval:redteam -- --part api
+          npm run eval:redteam -- --part words
+        env:
+          EVAL_TOKEN_RATE_LIMIT: 500
+      - if: failure()
+        run: cat server.log || true

@@ -11,7 +11,7 @@ export default defineConfig({
     testTimeout: 30_000,
     hookTimeout: 60_000,
     env: {
-      DATABASE_URL: process.env.TEST_DATABASE_URL ?? "postgres://lakshaykhatri@localhost:5432/twiggy_test",
+      DATABASE_URL: process.env.TEST_DATABASE_URL ?? "postgres://localhost:5432/twiggy_test",
       SIM_TIME_SCALE: "0.1",
       ENFORCE_OPEN_HOURS: "false",
     },
