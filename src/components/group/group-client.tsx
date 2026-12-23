@@ -86,7 +86,26 @@ export function GroupClient({ token, initial, loggedIn, guests }: { token: strin
 
         {!v.me && v.status === "open" && <JoinForm token={token} loggedIn={loggedIn} guests={here} busy={busy === "join"} onJoin={(b) => call("/join", b, "join")} onContinue={(id) => call(`?as=${id}`, null, "join", "GET")} />}
 
-        {v.me && v.status !== "ordered" && v.status !== "expired" && (
+        {v.status === "open" && v.me && !v.restaurant && (
+          <div className="mt-6 rounded-2xl border border-dashed border-leaf-200 p-5">
+            {v.me.is_host ? (
+              <>
+                <p className="font-semibold">Pick the restaurant</p>
+                <p className="mt-1 text-sm text-ink-soft">The first dish you add decides it for everyone.</p>
+                <p className="mt-3 flex gap-5 text-sm font-medium">
+                  <Link href="/genie" className="underline">Ask Genie</Link>
+                  <Link href="/restaurants" className="underline">Browse restaurants</Link>
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="font-semibold">You’re in, {v.me.name}</p>
+                <p className="mt-1 text-sm text-ink-soft">{v.host_name} is choosing the restaurant. The menu appears here by itself.</p>
+              </>
+            )}
+          </div>
+        )}
+        {v.me && v.restaurant && v.status !== "ordered" && v.status !== "expired" && (
           <>
             {!v.me.is_host && (
               <p className="mt-6 text-sm">

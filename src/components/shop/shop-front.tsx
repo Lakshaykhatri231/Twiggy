@@ -21,6 +21,8 @@ const SHOPS: Record<string, { board: string; art: ReactNode }> = {
 };
 const OTHER = SHOPS["South Indian"];
 
+export const shopColor = (cuisine: string) => (SHOPS[cuisine] ?? OTHER).board;
+
 export function ShopArt({ cuisine, className }: { cuisine: string; className?: string }) {
   return (
     <svg viewBox="0 0 48 48" aria-hidden="true" className={className} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -31,7 +33,7 @@ export function ShopArt({ cuisine, className }: { cuisine: string; className?: s
 
 /** A restaurant as a shop: painted signboard, awning, and what it sells. A closed one has its shutter down. */
 export function ShopFront({ cuisine, open, board, children, className = "" }: { cuisine: string; open: boolean; board: ReactNode; children: ReactNode; className?: string }) {
-  const style = { "--board": (SHOPS[cuisine] ?? OTHER).board } as CSSProperties;
+  const style = { "--board": shopColor(cuisine) } as CSSProperties;
   return (
     <article className={`shop ${open ? "" : "shop-closed"} ${className}`} style={style}>
       <header className="shop-board">

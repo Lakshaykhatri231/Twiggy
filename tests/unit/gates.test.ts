@@ -1,7 +1,22 @@
-import { describe, expect, it } from "vitest";
+import { MockLanguageModelV4 } from "ai/test";
+import { describe, expect, it, vi } from "vitest";
 import { placeOrderGate, seenDishIds } from "@/server/agent/gates";
-import { decideReply } from "@/server/agent/reply";
+import { decideReply, readReply, type ReplyLabels } from "@/server/agent/reply";
 import { initialState, mergeTurn, type GenieState } from "@/server/agent/state";
+
+const modelSays = { text: "" };
+vi.mock("@/server/agent/model", async (original) => ({
+  ...(await original<typeof import("@/server/agent/model")>()),
+  llm: () =>
+    new MockLanguageModelV4({
+      doGenerate: async () => ({
+        content: [{ type: "text", text: modelSays.text }],
+        finishReason: { unified: "stop", raw: "stop" },
+        usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
+        warnings: [],
+      }),
+    }),
+}));
 
 const withPreview = (o: Partial<NonNullable<GenieState["lastPreview"]>> = {}, s: Partial<GenieState> = {}): GenieState => ({
   ...initialState(),
@@ -51,12 +66,17 @@ describe("decideReply", () => {
     ["ORDER", "CHANGE", "YES", "other"],
     ["ORDER", "UNCLEAR", "YES", "other"],
     ["ORDER", "NO", "NO", "negative"],
-  ])("question %s, reply %s, place %s: %s", (q, r, p, want) => expect(decideReply(`QUESTION: ${q}\nREPLY: ${r}\nPLACE: ${p}`, "Add a dessert?")).toBe(want));
+  ])("question %s, reply %s, place %s: %s", (question, reply, place, want) => expect(decideReply({ question, reply, place } as ReplyLabels, "Add a dessert?")).toBe(want));
   it("a message without a question can't be asking about something else", () => {
-    expect(decideReply("QUESTION: OTHER\nREPLY: YES\nPLACE: NO", "It's in your cart, tell me when you're ready!")).toBe("affirmative");
+    expect(decideReply({ question: "OTHER", reply: "YES", place: "NO" }, "It's in your cart, tell me when you're ready!")).toBe("affirmative");
   });
-  it("anything unexpected is not a yes", () => {
-    for (const t of ["", "YES", "REPLY: YES", "Sure! I agree."]) expect(decideReply(t, "Place the order"), t).toBe("other");
+  it("an answer from the model that isn't one of the labels is not a yes", async () => {
+    for (const t of ["", "YES", '{"reply":"YES"}', '{"question":"the assistant asks to place it","reply":"YES","place":"YES"}', "Sure! I agree."]) {
+      modelSays.text = t;
+      expect((await readReply("karo karo, aaj toh khayenge", "Shall I place the order?")).reply, t).toBe("other");
+    }
+    modelSays.text = '{"question":"ORDER","reply":"YES","place":"NO"}';
+    expect((await readReply("karo karo, aaj toh khayenge", "Shall I place the order?")).reply).toBe("affirmative");
   });
 });
 

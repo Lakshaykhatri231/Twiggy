@@ -5,7 +5,7 @@ import { billChangedByOthers, initialState, previewState } from "@/server/agent/
 import { db } from "@/server/db/client";
 import { conversations, groupOrders } from "@/server/db/schema";
 import { addToCart, clearCart, viewCart } from "@/server/domain/cart";
-import { cleanDisplayName, groupView, guestsHere, identify, joinGroup, memberAddItem, setFriendsAnyDiet, setGroupLock, startGroup } from "@/server/domain/groups";
+import { cleanDisplayName, groupView, guestsHere, identify, joinGroup, memberAddItem, openGroup, setFriendsAnyDiet, setGroupLock, startGroup } from "@/server/domain/groups";
 import { placeOrder, previewOrder, trackOrder } from "@/server/domain/orders";
 import { dishAllergens } from "@/server/domain/allergens";
 import { catalog, type DishRow } from "@/server/domain/catalog";
@@ -202,5 +202,34 @@ describe("group orders", () => {
     expect(tracked.items.some((i) => "added_by" in i && i.added_by === "Meera")).toBe(true);
     await expectCode(memberAddItem({ ...group, status: "open" }, member, { dish_id: vegNoPeanut.id }), "GROUP_LOCKED");
     expect((await groupView(group, member)).status).toBe("ordered");
+  });
+
+  it("starts with an empty cart: friends join first and order once the host picks a restaurant", async () => {
+    const host = await makeUser({ diet: "veg", allergens: [], city: CITY });
+    expect(await openGroup(host.userId)).toBeNull();
+    const { group, created } = await startGroup(host.userId);
+    expect(created).toBe(true);
+    expect((await startGroup(host.userId)).created).toBe(false); // the same group, not a second one
+    const { member } = await joinGroup(group, { name: "Kirti", diet: "veg", allergens: [] });
+    expect(await openGroup(host.userId)).toMatchObject({ token: group.shareToken, friends: ["Kirti"], restaurant: null });
+    const snap = await catalog();
+    const dish = [...snap.dishById.values()].find((d) => d.vegType === "veg" && snap.restaurantById.get(d.restaurantId)!.city === CITY && snap.restaurantById.get(d.restaurantId)!.isOpen)!;
+    await expectCode(memberAddItem(group, member, { dish_id: dish.id }), "VALIDATION_ERROR");
+    await addToCart({ userId: host.userId }, { dish_id: dish.id });
+    await memberAddItem(group, member, { dish_id: dish.id });
+    expect((await groupView(group, member)).items).toHaveLength(2);
+  });
+
+  it("starts at a chosen restaurant, but not a closed one, one elsewhere, or over another restaurant's dishes", async () => {
+    const { host, r } = await hostWithCart();
+    const snap = await catalog();
+    const pick = (f: (x: (typeof snap.restaurants)[number]) => boolean) => snap.restaurants.find(f)!.id;
+    await expectCode(startGroup(host.userId, pick((x) => x.city === CITY && !x.isOpen)), "RESTAURANT_CLOSED");
+    await expectCode(startGroup(host.userId, pick((x) => x.city !== CITY && x.isOpen)), "OUT_OF_DELIVERY_AREA");
+    await expectCode(startGroup(host.userId, "R999"), "NOT_FOUND");
+    await expectCode(startGroup(host.userId, pick((x) => x.city === CITY && x.isOpen && x.id !== r.id)), "CART_RESTAURANT_CONFLICT");
+    expect(await openGroup(host.userId)).toBeNull();
+    await startGroup(host.userId, r.id);
+    expect((await openGroup(host.userId))?.restaurant?.id).toBe(r.id);
   });
 });

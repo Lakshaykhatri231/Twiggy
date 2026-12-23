@@ -91,7 +91,7 @@ export default async function MenuPage({ params }: PageProps<"/restaurants/[id]"
         )}
       </div>
       <aside className="lg:sticky lg:top-20 self-start">
-        <Checkout />
+        <Checkout restaurant={{ id: r.id, name: r.name, canOrder }} />
       </aside>
     </main>
     </CartProvider>

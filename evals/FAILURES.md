@@ -180,3 +180,11 @@ When a friend added a dish after the host saw the bill, Genie kept asking about 
 **First fix:** at the start of a message, compare the last bill with the cart, and if they differ, make a new bill first. The full eval then failed `mt-swap-less-spicy` (62/63): Genie had taken the old dish out itself and was waiting for a choice, but the check saw a changed cart and forced a bill on an empty one.
 
 **Change:** Genie remembers the cart as it last saw it, so only changes made by someone else (`billChangedByOthers()` in `agent/state.ts`) lead to a new bill first. The host's page also checks a group cart every 2.5 seconds, and an outdated bill can no longer be confirmed with its button.
+
+## 24. A clear yes thrown away because the reader answered in a sentence
+
+With the right bill on screen, a group host who said "place the group order" got the bill again in 4 of 5 browser runs. Nothing wrong was ordered, but one yes should be enough. The small model that reads the reply had often understood it ("REPLY: YES, PLACE: YES") and written a sentence where the code expects a label ("QUESTION: the assistant asks whether to place the order"), so the code counted it as no answer. That could happen on any order. It also sometimes took "group order" for a different order.
+
+**First try:** a paragraph explaining group orders. It made things worse (every group phrase tested was missed at least once).
+
+**Change:** the reader can now only pick from fixed labels (a schema), and is told the other names of a shared order. On 160 readings, half of a shared bill and half of an ordinary one, it got all of them right, with no message wrongly read as a yes. An answer that doesn't fit the labels is still never a yes.

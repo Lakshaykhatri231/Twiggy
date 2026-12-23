@@ -59,6 +59,7 @@ Hidden tests connect to the live `/mcp` and run 15 ordering tasks, including all
   - `gates.ts` refuses `place_order` without a real yes to a preview the user saw.
   - `prompt.ts` instructions. `model.ts` provider switch (`LLM_PROVIDER=azure|google`).
   - `voice.ts` transcription, spoken script and speech. `latin-stream.ts` keeps Hindi script out of English and Hinglish replies.
+- `src/app/page.tsx` and `src/components/home/` the home page. The leaf runs the real `extractTurnConstraints()` and `checkDish()` in the browser, so keep both free of server-only imports. `src/app/group/` and `src/components/group/` start and run a group order.
 - `src/components/genie/` chat UI, mic and speaker. `evals/` eval runner, MCP harness, results, failures.
 
 ## Rules to keep

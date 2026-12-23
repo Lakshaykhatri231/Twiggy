@@ -269,7 +269,7 @@ export async function runGenieTurn(input: TurnInput) {
   const wanting: Promise<IntentReading> =
     (state.lastPreview ?? oldBill) && isPlainYes(userText, (state.lastPreview ?? oldBill)!.total) ? Promise.resolve({ intent: "act", inputTokens: 0, outputTokens: 0 }) : readIntent(userText, lastText);
   const reading: Promise<ReplyReading> = state.lastPreview
-    ? readReply(userText, lastText, state.lastPreview.total)
+    ? readReply(userText, lastText, state.lastPreview.total, cart.is_group_cart)
     : Promise.resolve({ reply: "other", inputTokens: 0, outputTokens: 0 }); // no bill on screen, nothing to agree to
 
   const [profile, snap, pastOrders] = await Promise.all([

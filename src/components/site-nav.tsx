@@ -11,6 +11,7 @@ export async function SiteNav() {
     ? [
         { href: "/genie", label: "Genie" },
         { href: "/restaurants", label: "Restaurants" },
+        { href: "/group", label: "Group order" },
         { href: "/orders", label: "Orders" },
         { href: "/settings", label: "Settings" },
       ]
@@ -18,7 +19,7 @@ export async function SiteNav() {
   return (
     <header className="border-b border-leaf-200/70 bg-leaf-50/90 backdrop-blur sticky top-0 z-30">
       <nav className="mx-auto max-w-6xl px-4 h-14 flex items-center gap-4" aria-label="Main">
-        <Link href={s ? "/genie" : "/"} className="flex items-center gap-2 font-bold text-lg tracking-tight text-ink">
+        <Link href="/" className="flex items-center gap-2 font-bold text-lg tracking-tight text-ink">
           <Logo />
           Twiggy
         </Link>

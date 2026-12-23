@@ -4,6 +4,8 @@ import { FilterBar } from "@/components/shop/filter-bar";
 import { ShopFront } from "@/components/shop/shop-front";
 import { Spice, VegMark } from "@/components/ui";
 import { readFilters } from "@/lib/search-filters";
+import { GroupBanner } from "@/components/group/group-banner";
+import { openGroup } from "@/server/domain/groups";
 import { getProfile } from "@/server/domain/profile";
 import { searchForPage, type PageSearch } from "@/server/agent/similar";
 import { requirePageSession } from "@/server/http/page";
@@ -15,7 +17,7 @@ export default async function RestaurantsPage({ searchParams }: PageProps<"/rest
   const sp = await searchParams;
   const filters = readFilters((k) => (typeof sp[k] === "string" ? sp[k] : undefined));
   const sort = filters.sort ?? (filters.query ? "relevance" : "eta");
-  const [profile, { match, found: res, hidden }] = await Promise.all([getProfile(s.userId), searchForPage({ userId: s.userId }, { ...filters, sort, limit: 20 })]);
+  const [profile, group, { match, found: res, hidden }] = await Promise.all([getProfile(s.userId), openGroup(s.userId), searchForPage({ userId: s.userId }, { ...filters, sort, limit: 20 })]);
   const filtered = !!(filters.cuisine || filters.veg_only || filters.max_price || filters.min_rating || filters.max_eta_minutes);
   // Search keeps a restaurant the user named even when the filters leave no dish in it (Genie explains why). A list shouldn't.
   const shown = filtered ? res.results.filter((r) => r.top_matches.length) : res.results;
@@ -23,6 +25,7 @@ export default async function RestaurantsPage({ searchParams }: PageProps<"/rest
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-8">
       <h1 className="text-3xl font-extrabold tracking-tight">Restaurants in {res.city}</h1>
+      {group && <GroupBanner restaurant={group.restaurant} friends={group.friends} className="mt-4" />}
       <FilterBar filters={filters} sort={sort} vegProfile={["veg", "jain"].includes(profile.diet)} active={filtered || !!filters.query} />
       {match === "exact" && shown.length > 0 ? (
         <>

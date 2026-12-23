@@ -10,8 +10,8 @@ import { db } from "../db/client";
 import { cartItems, carts, groupMembers, groupOrders, orders } from "../db/schema";
 import { hashToken, safeEqual } from "../auth/tokens";
 import { normalizeAllergens, normalizeDiet, prettyAllergen, type Allergen, type Diet } from "./allergens";
-import { addToCart, cartLines, lockActiveCart, presentCart } from "./cart";
-import { catalog } from "./catalog";
+import { addToCart, assertDelivers, cartLines, getActiveCart, lockActiveCart, presentCart } from "./cart";
+import { acceptingOrders, catalog, freshRestaurant } from "./catalog";
 import { TwiggyError } from "./errors";
 import { checkDish, dietAllows, hostRulesForFriend, tighten, type Constraints } from "./guardrails";
 import { getProfile, profileConstraints } from "./profile";
@@ -35,15 +35,29 @@ export function cleanDisplayName(raw: string): string {
   return s;
 }
 
-export async function startGroup(hostId: string) {
+/**
+ * Host a group order on the active cart. The cart may be empty, so friends can join while the host is still choosing;
+ * the restaurant is then `restaurantId`, or that of the host's first dish.
+ */
+export async function startGroup(hostId: string, restaurantId?: string) {
   const host = await getProfile(hostId);
+  const chosen = restaurantId ? await freshRestaurant(restaurantId.trim().toUpperCase()) : undefined;
+  if (restaurantId && !chosen) throw new TwiggyError("NOT_FOUND", "That restaurant doesn't exist.");
+  if (chosen) {
+    const status = acceptingOrders(chosen);
+    if (!status.accepting) throw new TwiggyError("RESTAURANT_CLOSED", status.reason!);
+    assertDelivers(host, chosen);
+  }
   return db.transaction(async (tx) => {
     const cart = await lockActiveCart(tx, hostId);
+    if (chosen && cart.restaurantId !== chosen.id) {
+      if ((await cartLines(cart.id, tx)).length) throw new TwiggyError("CART_RESTAURANT_CONFLICT", "Your cart has dishes from another restaurant. Empty it first, or invite friends to that order.");
+      await tx.update(carts).set({ restaurantId: chosen.id, version: sql`${carts.version} + 1` }).where(eq(carts.id, cart.id));
+    }
     if (cart.groupId) {
       const [g] = await tx.select().from(groupOrders).where(eq(groupOrders.id, cart.groupId));
       if (g && g.expiresAt > new Date()) return { group: g, created: false };
     }
-    if (!cart.restaurantId) throw new TwiggyError("EMPTY_CART", "Add at least one dish first, so friends know which restaurant to order from.");
     const [g] = await tx
       .insert(groupOrders)
       .values({ hostUserId: hostId, cartId: cart.id, shareToken: randomBytes(15).toString("base64url"), expiresAt: new Date(Date.now() + GROUP_TTL_MS) })
@@ -52,6 +66,24 @@ export async function startGroup(hostId: string) {
     await tx.update(carts).set({ groupId: g.id, version: sql`${carts.version} + 1` }).where(eq(carts.id, cart.id));
     return { group: g, created: true };
   });
+}
+
+/** The group order on this person's active cart, while it is running. */
+export async function openGroup(hostId: string) {
+  const cart = await getActiveCart(hostId);
+  if (!cart?.groupId) return null;
+  const [g] = await db.select().from(groupOrders).where(eq(groupOrders.id, cart.groupId));
+  if (!g || g.expiresAt <= new Date()) return null;
+  const [members, host, snap] = await Promise.all([db.select().from(groupMembers).where(eq(groupMembers.groupId, g.id)), getProfile(hostId), catalog()]);
+  const r = cart.restaurantId ? snap.restaurantById.get(cart.restaurantId) : undefined;
+  return {
+    token: g.shareToken,
+    expires_at: g.expiresAt.toISOString(),
+    host_diet: host.diet,
+    friends_any_diet: g.friendsAnyDiet,
+    friends: members.filter((m) => !m.isHost).map((m) => m.displayName),
+    restaurant: r ? { id: r.id, name: r.name } : null,
+  };
 }
 
 export async function findGroup(token: string) {
@@ -132,6 +164,8 @@ export async function memberAddItem(g: GroupRow, me: MemberRow, input: { dish_id
   const [cart] = await db.select().from(carts).where(eq(carts.id, g.cartId));
   const snap = await catalog();
   const dish = snap.dishById.get(input.dish_id.trim().toUpperCase());
+  // Only the host picks the restaurant
+  if (!me.isHost && !cart?.restaurantId) throw new TwiggyError("VALIDATION_ERROR", "The host hasn't picked a restaurant yet. You'll see the menu here as soon as they do.");
   if (dish && cart?.restaurantId && dish.restaurantId !== cart.restaurantId) {
     throw new TwiggyError("CART_RESTAURANT_CONFLICT", "This group order is from a different restaurant. Pick a dish from its menu.");
   }
@@ -233,7 +267,7 @@ export async function groupView(g: GroupRow, me: MemberRow | null) {
     items: view.items.map((i, idx) => {
       const memberId = lines[idx]?.memberId ?? null;
       const mine = me ? (me.isHost ? memberId == null : memberId === me.id) : false;
-      return { ...i, added_by: i.added_by ?? hostMember?.displayName ?? "Host", mine };
+      return { ...i, added_by: i.added_by ?? hostMember?.displayName ?? "Host", member_id: memberId ?? hostMember?.id ?? null, mine };
     }),
     total: view.total,
     eta_minutes: view.eta_minutes,

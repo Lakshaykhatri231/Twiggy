@@ -6,8 +6,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, rupees } from "@/lib/api";
 import { isLanguage, type Language } from "@/lib/language";
 import { rememberChat } from "@/lib/open-chat";
-import { FriendsDietSwitch } from "@/components/group/friends-diet-switch";
-import { CopyLink } from "@/components/copy-button";
+import { GroupBanner } from "@/components/group/group-banner";
+import { GroupPanel, useOpenGroup, type OpenGroup } from "@/components/group/group-panel";
 import { KotChit, PreviewChit } from "./kot-chit";
 import { LiveOrder } from "./live-order";
 import { Markdown, pickText, type Pick } from "./markdown";
@@ -82,7 +82,8 @@ export function GenieChat({
   const [input, setInput] = useState("");
   const [lang, setLang] = useState<Language>("en");
   const [sugg, setSugg] = useState<Suggestions | null>(null);
-  const [share, setShare] = useState<{ url?: string; token?: string; anyDiet?: boolean; error?: string } | null>(null);
+  const [groupError, setGroupError] = useState<string | null>(null);
+  const { group, setGroup } = useOpenGroup(cart);
   const loadCart = () =>
     api<CartData>("/api/cart").then(
       (c) => setCart((old) => (old.cart_id === c.cart_id && old.version === c.version ? old : c)),
@@ -237,21 +238,18 @@ export function GenieChat({
 
   const emptyCart = () =>
     api<CartData>("/api/cart", { method: "DELETE" }).then(
-      (c) => {
-        setCart(c);
-        setShare(null); // emptying the cart ends its group order
-      },
+      setCart, // emptying the cart ends its group order too
       () => {},
     );
   /** Friends whose food is in the cart, while the host decides what a new chat does with it. */
   const [friendsFood, setFriendsFood] = useState<string[] | null>(null);
-  /** A new chat starts with an empty cart. If friends have added food, the host decides. */
+  /** A new chat starts with an empty cart. A running group order is never ended without asking. */
   async function newChat() {
     speaker.stop();
     const now = await api<CartData>("/api/cart").catch(() => cart); // a friend may have added something a moment ago
     const friends = [...new Set(now.items.flatMap((i) => (i.added_by ? [i.added_by] : [])))];
-    if (friends.length) return setFriendsFood(friends);
-    if (!now.empty || now.is_group_cart) await emptyCart();
+    if (friends.length || now.is_group_cart) return setFriendsFood(friends);
+    if (!now.empty) await emptyCart();
     onNewChat();
   }
 
@@ -273,7 +271,7 @@ export function GenieChat({
               <span className="sr-only">This chat: </span>
               {(messages[0].parts as AnyPart[]).map((p) => (p.type === "text" ? (p as { text: string }).text : "")).join("")}
             </p>
-            <NewChatTicket clearsCart={!cart.empty && !cart.items.some((i) => i.added_by)} disabled={busy} onClick={() => void newChat()} />
+            <NewChatTicket clearsCart={!cart.empty && !cart.is_group_cart} disabled={busy} onClick={() => void newChat()} />
             {friendsFood && (
               <FriendsFood
                 names={friendsFood}
@@ -284,6 +282,7 @@ export function GenieChat({
           </div>
         )}
         <div className="flex-1 space-y-6 py-6">
+          {group && <GroupBanner restaurant={group.restaurant} friends={group.friends} className={messages.length ? "lg:hidden" : ""} />}
           {messages.length === 0 && (
             <Welcome firstName={firstName} sugg={sugg} profile={profile} onPick={send} />
           )}
@@ -408,41 +407,26 @@ export function GenieChat({
           <KotChit
             cart={cart}
             onEmpty={busy ? undefined : () => void emptyCart()}
-            groupOpen={Boolean(share?.url)}
             onGroup={async () => {
               try {
-                const r = await api<{ share_url: string; token: string; friends_any_diet: boolean }>("/api/groups", { method: "POST" });
-                setShare({ url: r.share_url, token: r.token, anyDiet: r.friends_any_diet });
+                setGroupError(null);
+                setGroup(await api<OpenGroup>("/api/groups", { method: "POST", json: {} }));
                 void loadCart(); // now a group cart, so it is watched
               } catch (e) {
-                setShare({ error: e instanceof ApiError ? e.message : "Couldn’t start a group order." });
+                setGroupError(e instanceof ApiError ? e.message : "Couldn’t start a group order.");
               }
             }}
           />
-          {share?.url && (
-            <div className="rounded-2xl border border-leaf-200 p-4 text-sm">
-              <p className="font-semibold">Share this link with friends</p>
-              <p className="mt-1 text-ink-soft">They add their own food. {share.anyDiet ? "It has to suit them, and avoid your allergies." : "Everything has to suit you and them."} Lock the order when everyone’s in.</p>
-              <CopyLink url={share.url} label="Group order link" />
-              {share.token && (
-                <div className="mt-3 border-t border-leaf-200 pt-3">
-                  <FriendsDietSwitch
-                    token={share.token}
-                    hostDiet={profile.diet}
-                    on={Boolean(share.anyDiet)}
-                    onChange={(v) => {
-                      setShare({ ...share, anyDiet: v.friends_any_diet });
-                      void loadCart(); // turning it off can remove dishes
-                    }}
-                  />
-                </div>
-              )}
-              <a href={share.url} target="_blank" rel="noreferrer" className="mt-2 inline-block underline">
-                Open group page
-              </a>
-            </div>
+          {group && (
+            <GroupPanel
+              group={group}
+              onRules={(anyDiet) => {
+                setGroup({ ...group, friends_any_diet: anyDiet });
+                void loadCart(); // turning it off can remove dishes
+              }}
+            />
           )}
-          {share?.error && <p className="text-sm text-mirch">{share.error}</p>}
+          {groupError && <p role="alert" className="text-sm text-mirch">{groupError}</p>}
           {orders.length > 0 && (
             <div className="space-y-3">
               <p className="text-sm font-semibold">Live orders</p>
@@ -482,20 +466,20 @@ function NewChatTicket({ clearsCart, disabled, onClick }: { clearsCart: boolean;
 }
 
 /**
- * New chat, but the cart also holds friends' food: never thrown away without asking. Keeping it means staying in
+ * New chat, but a group order is running: friends' food and the link they have are never thrown away without asking. Keeping it means staying in
  * this chat, which has the bill and the limits the user set in it; a new chat would carry on without them.
  */
 function FriendsFood({ names, onKeep, onClear }: { names: string[]; onKeep: () => void; onClear: () => void }) {
-  const who = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)} have` : `${names[0]} has`;
+  const title = names.length ? `${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)} have` : `${names[0]} has`} food in this cart` : "Your group order is still open";
   return (
     <div
       role="dialog"
-      aria-label="Friends have food in this cart"
+      aria-label="You have a group order"
       onKeyDown={(e) => e.key === "Escape" && onKeep()}
       className="absolute right-4 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-leaf-200 bg-surface p-4 text-sm shadow-lg"
     >
-      <p className="font-semibold">{who} food in this cart</p>
-      <p className="mt-1 text-ink-soft">Starting a new chat removes everyone’s dishes and closes the group link.</p>
+      <p className="font-semibold">{title}</p>
+      <p className="mt-1 text-ink-soft">Starting a new chat {names.length ? "removes everyone’s dishes and" : "empties the cart and"} closes the group link.</p>
       <div className="mt-3 space-y-2">
         <button type="button" autoFocus onClick={onKeep} className="w-full rounded-full bg-leaf-700 py-2 font-medium text-leaf-50 hover:bg-leaf-800">
           Keep the group order

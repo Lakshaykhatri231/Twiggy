@@ -8,13 +8,13 @@ import type { CartData, PreviewData } from "./types";
 const MEAT: Record<string, string> = { nonveg: " · non-veg", egg: " · egg" };
 
 /** The kitchen order ticket: live cart. Prints a new line whenever the cart changes. */
-export function KotChit({ cart, onGroup, groupOpen, onEmpty }: { cart: CartData | null; onGroup?: () => void; /** the invite link is already on screen */ groupOpen?: boolean; onEmpty?: () => void }) {
+export function KotChit({ cart, onGroup, emptyText = "Tell Genie what you feel like eating.", onEmpty }: { cart: CartData | null; onGroup?: () => void; emptyText?: string; onEmpty?: () => void }) {
   if (!cart || cart.empty) {
     return (
       <div className="chit px-5 py-6 text-[13px] leading-6">
         <p className="font-semibold">KOT</p>
         <div className="chit-rule my-2" />
-        <p className="text-[#6b6a60]">Nothing on the ticket yet. Tell Genie what you feel like eating.</p>
+        <p className="text-[#6b6a60]">Nothing on the ticket yet. {emptyText}</p>
       </div>
     );
   }
@@ -45,14 +45,14 @@ export function KotChit({ cart, onGroup, groupOpen, onEmpty }: { cart: CartData 
       {cart.warnings?.filter((w) => !/not track/.test(w)).map((w) => (
         <p key={w} className="mt-2 text-[12px] text-[#a3281f]">{w}</p>
       ))}
-      {onGroup && !(cart.is_group_cart && groupOpen) && (
+      {onGroup && !cart.is_group_cart && (
         <button type="button" onClick={onGroup} className="mt-3 w-full rounded-md border border-dashed border-[#b9b6a8] py-1.5 text-[12px] hover:bg-[#f1efe6]">
-          {cart.is_group_cart ? "Show the group link" : "Invite friends to add items"}
+          Invite friends to add items
         </button>
       )}
       {onEmpty && (
         <button type="button" onClick={onEmpty} className="mt-2 w-full text-center text-[12px] text-[#6b6a60] underline">
-          Empty cart
+          {cart.is_group_cart ? "Empty cart and end the group" : "Empty cart"}
         </button>
       )}
     </div>

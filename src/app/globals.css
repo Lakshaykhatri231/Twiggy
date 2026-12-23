@@ -314,3 +314,112 @@ body {
   font-weight: 650;
 }
 }
+
+/* Group orders: a steel tiffin carrier, one tier per person. Steel stays steel in dark mode. */
+@layer components {
+.tiffin {
+  --steel-edge: #8b9993;
+  position: relative;
+  width: 100%;
+  max-width: 27rem;
+  margin: 0 auto;
+  padding: 3.6rem 1.1rem 0;
+  color: #18221d;
+}
+.tiffin-handle {
+  position: absolute;
+  inset: 0 0 0.5rem;
+  border: 9px solid #a9b5af;
+  border-bottom: 0;
+  border-radius: 7rem 7rem 0 0;
+  box-shadow: inset 2px 2px 0 #dfe6e2, 1px 0 0 var(--steel-edge);
+}
+.tiffin-handle::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -15px;
+  width: 6.5rem;
+  height: 20px;
+  margin-left: -3.25rem;
+  border-radius: 10px;
+  background: #f2b705;
+  box-shadow: inset 0 -4px 0 #c99400;
+}
+.tiffin-stack {
+  position: relative;
+}
+.tiffin-tier {
+  position: relative;
+  min-height: 5.1rem;
+  margin-bottom: 4px;
+  padding: 1.35rem 1.4rem 0.9rem;
+  border-radius: 5px 5px 1.5rem 1.5rem;
+  background: linear-gradient(90deg, #aab6b0, #e9eeeb 14%, #f7faf8 34%, #dbe2de 70%, #9eaaa4);
+  box-shadow: inset 0 -6px 8px -6px rgba(24, 34, 29, 0.4);
+}
+/* the rim each tier sits in */
+.tiffin-tier::before {
+  content: "";
+  position: absolute;
+  inset: 0 -5px auto;
+  height: 9px;
+  border-radius: 5px;
+  background: linear-gradient(#f7faf8, #93a09a);
+}
+.tiffin-tier:first-child {
+  border-radius: 2.4rem 2.4rem 1.5rem 1.5rem;
+  padding-top: 1.1rem;
+}
+.tiffin-tier:first-child::before {
+  display: none;
+}
+.tiffin-empty {
+  display: grid;
+  place-items: center;
+  padding-top: 1.1rem;
+  color: var(--ink-soft);
+  background: none;
+  border: 2px dashed var(--steel);
+  box-shadow: none;
+}
+.tiffin-empty::before {
+  display: none;
+}
+.tiffin-base {
+  height: 12px;
+  margin: 0 -1.5rem;
+  border-radius: 4px 4px 10px 10px;
+  background: linear-gradient(#dfe6e2, #8b9993);
+}
+
+/* Two ways to choose the food */
+.door {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 1.3rem 1.3rem 1.4rem;
+  border-radius: 1.2rem;
+  text-align: left;
+  transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.door:hover:enabled {
+  transform: translateY(-3px);
+}
+.door:disabled {
+  opacity: 0.65;
+}
+.door-genie {
+  background: #f2b705;
+  color: #1b1b17;
+}
+.door-menu {
+  background: #1f4d3a;
+  color: #f3efe2;
+}
+@media (prefers-reduced-motion: reduce) {
+  .door {
+    transition: none;
+  }
+}
+}
