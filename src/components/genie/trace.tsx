@@ -46,7 +46,7 @@ function describe(name: string, input: Record<string, unknown>, r: ReturnType<ty
     return { text: doing[name] ?? "Working…" };
   }
   if (!r.ok) {
-    const label = r.code === "USER_CONFIRMATION_REQUIRED" ? "Held: waiting for your confirmation" : r.code ? `Blocked: ${r.code.toLowerCase().replace(/_/g, " ")}` : "Couldn’t complete that";
+    const label = r.code === "USER_CONFIRMATION_REQUIRED" ? "Held: waiting for your confirmation" : r.code === "ADDRESS_CHANGED_REPREVIEW" ? "Held: your address changed, so you need a new bill" : r.code ? `Blocked: ${r.code.toLowerCase().replace(/_/g, " ")}` : "Couldn’t complete that";
     return { text: label, detail: r.message };
   }
   const d = r.data;

@@ -154,3 +154,9 @@ Found by hand while checking the memory feature, not by the eval. `get_usual` to
 Found by hand while testing memory. The first version let a single order at this hour outweigh the whole history; the next one counted everything, so a breakfast favourite was offered at dinner. "Same as last time" as a first message got "what would you like?" even with past orders, and "pichli baar wala" could return the usual instead of the last order.
 
 **Change:** `get_usual` goes from specific to general: a named restaurant, a named meal, the habit at this time of day (at least 3 orders from one place), then the overall usual, and it says which one it used. A named meal without a habit returns no usual, only the wider one to offer. The model sometimes filled in the meal from the clock, which would have ended in "no usual snack", so code drops a meal the user didn't mention. "Last time" uses the last order.
+
+## 20. Moving house between the bill and the "yes" (found by asking how memory could be attacked)
+
+The usual order never carries an old address: it holds only dishes and quantities. But an address changed in Settings after the bill was ignored, so the order went to the address on the bill. And a cart filled in Bengaluru could still be billed after moving to Chennai: 288 km, 919 minutes, because distance was checked only when food was added.
+
+**Change:** `place_order` refuses a bill whose address is no longer the saved one (`ADDRESS_CHANGED_REPREVIEW`), so the user says yes to the right address. Distance is now checked when adding, at the bill and when ordering.

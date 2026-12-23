@@ -12,7 +12,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import { carts, orderEvents, orderPreviews, orders, type AddressSnapshot, type OrderItemSnapshot } from "../db/schema";
 import { acceptingOrders, catalog, freshRestaurant } from "./catalog";
-import { cartHash, cartLines, getActiveCart, lockActiveCart, memberNames, type CartLine } from "./cart";
+import { assertDelivers, cartHash, cartLines, getActiveCart, lockActiveCart, memberNames, type CartLine } from "./cart";
 import { haversineKm, orderEtaMinutes, roundKm, travelMinutes } from "./eta";
 import { TwiggyError } from "./errors";
 import { allergenWarnings, amountNeedsReconfirmation, checkDish, tighten, HIGH_VALUE_THRESHOLD, type Constraints } from "./guardrails";
@@ -39,6 +39,10 @@ function newOrderId() {
 
 function addressOf(p: Profile): AddressSnapshot {
   return { line: p.addressLine, locality: p.locality, city: p.city, lat: p.lat, lng: p.lng };
+}
+
+function sameAddress(a: AddressSnapshot, b: AddressSnapshot) {
+  return a.line === b.line && a.locality === b.locality && a.city === b.city && a.lat === b.lat && a.lng === b.lng;
 }
 
 export function formatAddress(a: AddressSnapshot) {
@@ -104,6 +108,7 @@ export async function previewOrder(ctx: Ctx, opts: { extra?: Partial<Constraints
   if (!status.accepting) {
     throw new TwiggyError("RESTAURANT_CLOSED", status.reason!, { suggestions: ["Clear the cart and choose an open restaurant."] });
   }
+  assertDelivers(profile, restaurant);
   await assertLinesSafe(profile, lines, opts.extra);
 
   const { subtotal, deliveryFee, total } = pricing(lines.reduce((s, l) => s + l.dish.price * l.quantity, 0));
@@ -238,6 +243,12 @@ export async function placeOrder(
 
     // Profile may have changed since the preview: re-run the guardrails against the current profile.
     const profile = await getProfile(ctx.userId);
+    assertDelivers(profile, restaurant!);
+    if (!sameAddress(preview.address, addressOf(profile))) {
+      throw new TwiggyError("ADDRESS_CHANGED_REPREVIEW", "The saved address changed after this bill was made. A new bill with the new address is needed before ordering.", {
+        suggestions: ["Call preview_order again and show the user the updated summary with the new address."],
+      });
+    }
     await assertLinesSafe(profile, lines, opts.extra);
 
     if (preview.highValue && input.confirm_high_value !== true) {
@@ -273,7 +284,7 @@ export async function placeOrder(
         subtotal: preview.subtotal,
         deliveryFee: preview.deliveryFee,
         total: preview.total,
-        // address is ALWAYS the profile snapshot taken at preview time — no tool can supply one
+        // address is ALWAYS the profile's, checked above to be the one the user saw on the bill — no tool can supply one
         address: preview.address,
         etaMinutes: preview.etaMinutes,
         schedule,

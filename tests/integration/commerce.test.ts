@@ -3,6 +3,7 @@ import { addToCart, clearCart, viewCart } from "@/server/domain/cart";
 import { cancelOrder, placeOrder, previewOrder, trackOrder } from "@/server/domain/orders";
 import { getMenu, searchRestaurants } from "@/server/domain/search";
 import { getPool } from "@/server/db/client";
+import { parseProfileInput, updateProfile } from "@/server/auth/users";
 import { expectCode, makeUser, setOpen } from "../helpers";
 
 afterAll(async () => {
@@ -251,6 +252,38 @@ describe("confirmation flow", () => {
     const o = await placeOrder(ctx, { confirmation_id: pv.confirmation_id, ...({ address: "221B Baker Street" } as object) });
     expect(o.deliver_to).toContain("12 Real Street");
     expect(o.deliver_to).not.toMatch(/baker/i);
+  });
+
+  const moveTo = (ctx: { userId: string }, city: string, address: string) => updateProfile(ctx.userId, parseProfileInput({ ...BLR_VEG, city, address }));
+
+  it("an address changed after the bill needs a new bill, and the order goes to the new address", async () => {
+    const ctx = await makeUser({ ...BLR_VEG, address: "1 Old House" });
+    await addToCart(ctx, { dish_id: "D0001" });
+    const old = await previewOrder(ctx);
+    await moveTo(ctx, "Bengaluru", "2 New House");
+    await expectCode(placeOrder(ctx, { confirmation_id: old.confirmation_id }), "ADDRESS_CHANGED_REPREVIEW");
+    const o = await placeOrder(ctx, { confirmation_id: (await previewOrder(ctx)).confirmation_id });
+    expect(o.deliver_to).toContain("2 New House");
+    // saving the profile without moving doesn't cancel a bill
+    await addToCart(ctx, { dish_id: "D0001" });
+    const same = await previewOrder(ctx);
+    await moveTo(ctx, "Bengaluru", "2 New House");
+    expect((await placeOrder(ctx, { confirmation_id: same.confirmation_id })).order_id).toBeTruthy();
+    // a repeated order still returns the order made before moving
+    await moveTo(ctx, "Chennai", "3 Far House");
+    expect((await placeOrder(ctx, { confirmation_id: same.confirmation_id })).already_placed).toBe(true);
+  });
+
+  it("a cart from the old city can't be billed or ordered after moving", async () => {
+    const ctx = await makeUser(BLR_VEG);
+    await addToCart(ctx, { dish_id: "D0001" });
+    const old = await previewOrder(ctx);
+    await moveTo(ctx, "Chennai", "3 Far House");
+    await expectCode(placeOrder(ctx, { confirmation_id: old.confirmation_id }), "OUT_OF_DELIVERY_AREA");
+    await expectCode(previewOrder(ctx), "OUT_OF_DELIVERY_AREA");
+    const cart = await viewCart(ctx);
+    expect(cart.eta_minutes).toBeNull();
+    expect(cart.warnings.join(" ")).toMatch(/does not deliver/);
   });
 });
 

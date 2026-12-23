@@ -84,6 +84,21 @@ export async function memberNames(cart: CartRow | undefined): Promise<Map<string
   return new Map(ms.map((m) => [m.id, m.displayName]));
 }
 
+type Place = Pick<Profile, "city" | "lat" | "lng">;
+
+function deliversTo(owner: Place, r: Place): boolean {
+  return r.city === owner.city && haversineKm(owner.lat, owner.lng, r.lat, r.lng) <= DELIVERY_RADIUS_KM;
+}
+
+/** Checked when food is added, at the bill and when ordering: the saved address can change in between. */
+export function assertDelivers(owner: Place, r: Place & { name: string }) {
+  if (deliversTo(owner, r)) return;
+  throw new TwiggyError("OUT_OF_DELIVERY_AREA", `${r.name} (${r.city}) does not deliver to the saved address in ${owner.city}.`, {
+    suggestions: [`Search restaurants in ${owner.city} instead.`],
+    details: { restaurant_city: r.city, user_city: owner.city, distance_km: roundKm(haversineKm(owner.lat, owner.lng, r.lat, r.lng)) },
+  });
+}
+
 export async function presentCart(profile: Profile, cart: CartRow | undefined, lines: CartLine[]) {
   const snap = await catalog();
   const r = cart?.restaurantId ? snap.restaurantById.get(cart.restaurantId) : undefined;
@@ -96,6 +111,8 @@ export async function presentCart(profile: Profile, cart: CartRow | undefined, l
   if (amount.highValue) warnings.push(`Total ₹${p.total} is above ₹${HIGH_VALUE_THRESHOLD}: the user must confirm this amount a second time before ordering.`);
   if (amount.overBudget) warnings.push(`Total ₹${p.total} is above the user's usual budget of ₹${profile.defaultBudget}.`);
   if (r && !acceptingOrders(r).accepting) warnings.push(`${r.name} is not accepting orders right now.`);
+  const delivers = !r || deliversTo(profile, r);
+  if (!delivers) warnings.push(`${r!.name} does not deliver to the saved address in ${profile.city}, so this cart can't be ordered.`);
   warnings.push(...allergenWarnings(profile.allergens));
   return {
     cart_id: cart?.id ?? null,
@@ -116,7 +133,7 @@ export async function presentCart(profile: Profile, cart: CartRow | undefined, l
     subtotal: p.subtotal,
     delivery_fee: p.deliveryFee,
     total: p.total,
-    eta_minutes: r && lines.length ? orderEtaMinutes(lines.map((l) => l.dish.prepMinutes), distanceKm) : null,
+    eta_minutes: r && delivers && lines.length ? orderEtaMinutes(lines.map((l) => l.dish.prepMinutes), distanceKm) : null,
     distance_km: r ? roundKm(distanceKm) : null,
     version: cart?.version ?? 0,
     is_group_cart: Boolean(cart?.groupId),
@@ -188,13 +205,7 @@ export async function addToCart(ctx: Ctx, input: AddInput, opts: AddOptions = {}
         suggestions: ["Pick an open restaurant from search_restaurants (accepting_orders=true)."],
       });
     }
-    const distanceKm = haversineKm(owner.lat, owner.lng, restaurant.lat, restaurant.lng);
-    if (restaurant.city !== owner.city || distanceKm > DELIVERY_RADIUS_KM) {
-      throw new TwiggyError("OUT_OF_DELIVERY_AREA", `${restaurant.name} (${restaurant.city}) does not deliver to the saved address in ${owner.city}.`, {
-        suggestions: [`Search restaurants in ${owner.city} instead.`],
-        details: { restaurant_city: restaurant.city, user_city: owner.city, distance_km: roundKm(distanceKm) },
-      });
-    }
+    assertDelivers(owner, restaurant);
     // Guardrails: the cart owner's profile (+ session extras), and for group adds also the member's own profile.
     const ownerC = tighten(profileConstraints(owner), opts.extra);
     const checks = [checkDish(toDishLike(dish), ownerC)];
