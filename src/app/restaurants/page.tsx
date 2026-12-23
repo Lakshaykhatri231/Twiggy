@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { FilterBar } from "@/components/shop/filter-bar";
+import { ShopFront } from "@/components/shop/shop-front";
 import { Spice, VegMark } from "@/components/ui";
 import { readFilters } from "@/lib/search-filters";
 import { getProfile } from "@/server/domain/profile";
@@ -33,32 +34,55 @@ export default async function RestaurantsPage({ searchParams }: PageProps<"/rest
         </p>
       ))}
 
-      <ul className="mt-6 grid md:grid-cols-2 gap-x-8">
+      <ul className="mt-6 grid gap-6 md:grid-cols-2">
         {shown.map((r) => (
-          <li key={r.id} className={`border-t border-leaf-200 py-4 ${r.accepting_orders ? "" : "opacity-60"}`}>
-            <div className="flex items-baseline justify-between gap-3">
-              <Link href={`/restaurants/${r.id}`} className="text-lg font-bold tracking-tight hover:underline">
-                {r.name}
-              </Link>
-              <span className="text-sm tabular-nums text-ink-soft">
-                ★ {r.rating.toFixed(1)}
-                {r.eta_minutes != null && ` · ${r.eta_minutes} min`}
-              </span>
-            </div>
-            <p className="text-sm text-ink-soft">
-              {r.cuisine}, {r.distance_km} km away
-              {!r.accepting_orders && <span className="text-mirch"> · Not taking orders now</span>}
-            </p>
-            <ul className="mt-2 space-y-1">
-              {r.top_matches.map((d) => (
-                <li key={d.dish_id} className="flex items-center gap-2 text-sm">
-                  <VegMark type={d.veg_type} />
-                  <span className="flex-1 truncate">{d.name}</span>
-                  <Spice level={d.spice_level} />
-                  <span className="w-12 text-right tabular-nums">₹{d.price}</span>
-                </li>
-              ))}
-            </ul>
+          <li key={r.id} className="grid">
+            <ShopFront
+              cuisine={r.cuisine}
+              open={r.accepting_orders}
+              className="shop-link"
+              board={
+                <>
+                  <p className="text-[13px]">{r.cuisine}</p>
+                  <h2 className="pr-20 text-[1.6rem] font-extrabold leading-tight tracking-tight text-[#f7c52b]">
+                    {/* the link covers the whole card */}
+                    <Link href={`/restaurants/${r.id}`} className="after:absolute after:inset-0 after:z-10">
+                      {r.name}
+                    </Link>
+                  </h2>
+                  <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] tabular-nums">
+                    <span className="rounded-md bg-[#f7c52b] px-1.5 py-0.5 font-bold text-[#1b1b17]">★ {r.rating.toFixed(1)}</span>
+                    {r.eta_minutes != null && r.accepting_orders && <span>{r.eta_minutes} min</span>}
+                    <span>{r.distance_km} km away</span>
+                  </p>
+                </>
+              }
+            >
+              {r.accepting_orders ? (
+                <>
+                  <ul className="flex-1">
+                    {r.top_matches.map((d) => (
+                      <li key={d.dish_id} className="flex items-baseline gap-2 px-4 py-1.5 text-[15px]">
+                        <span className="self-center">
+                          <VegMark type={d.veg_type} />
+                        </span>
+                        <span className="min-w-0 truncate font-medium">{d.name}</span>
+                        <Spice level={d.spice_level} />
+                        <span aria-hidden="true" className="leader" />
+                        <span className="font-semibold tabular-nums">₹{d.price}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="px-4 pb-3.5 pt-2 text-sm font-semibold text-leaf-700">
+                    {r.matching_dish_count > r.top_matches.length ? `See all ${r.matching_dish_count} dishes for you` : "See the menu"} <span aria-hidden="true">→</span>
+                  </p>
+                </>
+              ) : (
+                <div className="grid min-h-28 flex-1 place-items-center pb-5">
+                  <p className="-rotate-3 rounded-lg border-2 border-[#1b1b17] bg-[#f4f1e6] px-5 py-1.5 text-lg font-extrabold text-[#1b1b17] shadow-md">Closed now</p>
+                </div>
+              )}
+            </ShopFront>
           </li>
         ))}
       </ul>

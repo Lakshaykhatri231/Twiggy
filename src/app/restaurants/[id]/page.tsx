@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Checkout } from "@/components/shop/checkout";
 import { AddButton } from "@/components/shop/add-button";
 import { CartProvider } from "@/components/shop/cart-context";
+import { ShopFront } from "@/components/shop/shop-front";
 import { Spice, VegMark } from "@/components/ui";
 import { viewCart } from "@/server/domain/cart";
 import { isTwiggyError } from "@/server/domain/errors";
@@ -28,10 +29,24 @@ export default async function MenuPage({ params }: PageProps<"/restaurants/[id]"
     <CartProvider initial={cart}>
     <main className="mx-auto w-full max-w-6xl px-4 py-8 grid lg:grid-cols-[minmax(0,1fr)_320px] gap-10">
       <div>
-        <h1 className="text-3xl font-extrabold tracking-tight">{r.name}</h1>
-        <p className="mt-1 text-ink-soft">
-          {r.cuisine}, {r.city} · ★ {r.rating.toFixed(1)} · {r.distance_km} km · open {r.open_hours}
-        </p>
+        <ShopFront
+          cuisine={r.cuisine}
+          open={canOrder}
+          board={
+            <>
+              <p>{r.cuisine}</p>
+              <h1 className="pr-24 text-4xl font-extrabold leading-tight tracking-tight text-[#f7c52b]">{r.name}</h1>
+              <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm tabular-nums">
+                <span className="rounded-md bg-[#f7c52b] px-1.5 py-0.5 font-bold text-[#1b1b17]">★ {r.rating.toFixed(1)}</span>
+                <span>{r.city}</span>
+                <span>{r.distance_km} km away</span>
+                <span>open {r.open_hours}</span>
+              </p>
+            </>
+          }
+        >
+          {null}
+        </ShopFront>
         {r.description && <p className="mt-3 max-w-prose text-ink-soft">{r.description}</p>}
         {"merchant_text_notice" in r && (
           <p className="mt-2 max-w-prose text-xs text-ink-soft">Part of this restaurant’s description was hidden because it contained instructions, not information.</p>

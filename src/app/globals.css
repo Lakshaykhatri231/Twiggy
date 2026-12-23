@@ -191,6 +191,66 @@ body {
   height: 11px;
   background: radial-gradient(circle at 11px 0, #1f4d3a 10.5px, transparent 11px) 0 0 / 44px 11px repeat-x, radial-gradient(circle at 11px 0, #f7c52b 10.5px, transparent 11px) 22px 0 / 44px 11px repeat-x;
 }
+
+/* The Restaurants page: a street of shops. --board is the cuisine's paint. */
+.shop {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1.5px solid var(--leaf-200);
+  border-radius: 1.1rem;
+  background: var(--surface);
+  box-shadow: 0 16px 32px -26px rgba(16, 41, 31, 0.6);
+}
+/* not positioned: the restaurant link stretches over the whole .shop */
+.shop-board {
+  padding: 0.95rem 1.1rem 0.8rem;
+  background: linear-gradient(rgba(255, 255, 255, 0.07), transparent 45%), var(--board);
+  color: #f3efe2;
+}
+.shop-art {
+  position: absolute;
+  right: 0.8rem;
+  top: 0.75rem;
+  width: 5.2rem;
+  height: 5.2rem;
+  color: #f7c52b;
+  opacity: 0.34;
+  transform: rotate(-6deg);
+  transition: transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 300ms;
+}
+.shop-link:hover .shop-art,
+.shop-link:focus-within .shop-art {
+  opacity: 0.75;
+  transform: rotate(4deg) scale(1.08);
+}
+.awning,
+.shutter {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding-top: 1.3rem;
+}
+.awning::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 12px;
+  background: radial-gradient(circle at 12px 0, var(--board) 11.5px, transparent 12px) 0 0 / 48px 12px repeat-x, radial-gradient(circle at 12px 0, #f7c52b 11.5px, transparent 12px) 24px 0 / 48px 12px repeat-x;
+}
+.shop-closed .shop-board {
+  background: color-mix(in srgb, var(--board) 40%, #59635d);
+}
+.shutter {
+  background: repeating-linear-gradient(var(--leaf-100) 0 11px, var(--leaf-200) 11px 13px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .shop-art {
+    transition: none;
+  }
+}
 .leader {
   flex: 1;
   min-width: 1rem;
