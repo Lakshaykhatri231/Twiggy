@@ -5,6 +5,7 @@
  * turn counter + a separate reading of the user's REAL latest message (reply.ts).
  */
 import { HIGH_VALUE_THRESHOLD } from "../domain/guardrails";
+import { plainText } from "../domain/plain-text";
 import type { Reply } from "./constraints";
 import type { GenieState } from "./state";
 
@@ -34,6 +35,23 @@ export function clearCartGate(state: GenieState, isGroupCart: boolean, saysYes: 
     code: "USER_CONFIRMATION_REQUIRED",
     message: "This is a group order. Clearing the cart removes everyone's dishes, friends' too, and closes the link they have. Nothing was cleared. Tell the user that and ask if they really want to end the group order, then wait for their reply.",
   };
+}
+
+const DROP_WORDS = /\b(remove|delete|clear|empty|drop|cancel|forget|discard|replace|swap|switch|change|instead|hata\w*|nikal\w*|badal\w*|ki jagah|chhod\w*|chod\w*)\b/;
+
+/** Food the user chose is dropped only when their own words ask for it, or after they were asked in an earlier turn. */
+export function mayDropCart(state: GenieState, userText: string, lastText = ""): boolean {
+  // Genie's last message asked it: "Shall I clear your cart and add the dosa?"
+  const asked = /\b(replace|clear|drop|remove|switch)\b[^?]{0,250}\?/i.test(lastText);
+  return asked || DROP_WORDS.test(plainText(userText).toLowerCase()) || (state.replaceAskedTurn != null && state.replaceAskedTurn < state.turn);
+}
+
+const MORE_WORDS = /\d|\b(add|more|another|again|extra|also|double|twice|same|repeat|one|two|three|four|five|six|aur|ek|do|teen|char|chaar|paanch|phir|dobara)\b/;
+
+/** "Go ahead with that" is no reason to add a dish that is already in the cart: the model did, and ordered two. */
+export function asksForMore(userText: string, dishName: string): boolean {
+  const t = plainText(userText).toLowerCase();
+  return MORE_WORDS.test(t) || dishName.toLowerCase().split(/[^a-z]+/).some((w) => w.length > 2 && new RegExp(`\\b${w}`).test(t));
 }
 
 export function placeOrderGate(state: GenieState, confirmationId: string | undefined, latestReply: Reply): GateResult {

@@ -1,6 +1,6 @@
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it, vi } from "vitest";
-import { placeOrderGate, seenDishIds } from "@/server/agent/gates";
+import { asksForMore, mayDropCart, placeOrderGate, seenDishIds } from "@/server/agent/gates";
 import { decideReply, readReply, type ReplyLabels } from "@/server/agent/reply";
 import { initialState, mergeTurn, type GenieState } from "@/server/agent/state";
 
@@ -104,4 +104,20 @@ describe("mergeTurn", () => {
     expect(s.constraints.minSpice).toBeUndefined();
     expect(s.constraints.maxSpice).toBe(2);
   });
+});
+
+it("food is dropped only when the user asks for it or was asked before", () => {
+  const s = { ...initialState(), turn: 3 };
+  const pick = "Go with your top suggestion, whatever you think is best.";
+  expect(mayDropCart(s, pick)).toBe(false);
+  expect(mayDropCart({ ...s, replaceAskedTurn: 3 }, pick)).toBe(false);
+  expect(mayDropCart({ ...s, replaceAskedTurn: 2 }, "yes")).toBe(true);
+  expect(mayDropCart(s, "yes, go ahead", "Shall I clear the cart and add the dosa instead?")).toBe(true);
+  expect(mayDropCart(s, "yes, go ahead", "Total ₹286. Shall I place the order?")).toBe(false);
+  for (const t of ["remove everything", "get me a dosa instead", "sab hatao", "sab हटाओ", "forget it"]) expect(mayDropCart(s, t), t).toBe(true);
+});
+
+it("a dish already in the cart is added again only when asked for", () => {
+  for (const t of ["Yes, go ahead with that.", "keep it", "haan theek hai"]) expect(asksForMore(t, "Veg Dum Biryani (Regular)"), t).toBe(false);
+  for (const t of ["one more", "ek aur", "add it again", "make it 2", "another biryani", "बिरयानी और दो"]) expect(asksForMore(t, "Veg Dum Biryani (Regular)"), t).toBe(true);
 });

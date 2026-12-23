@@ -253,11 +253,17 @@ export async function addToCart(ctx: Ctx, input: AddInput, opts: AddOptions = {}
       if (!input.replace_cart) {
         const snap = await catalog(true);
         const current = snap.restaurantById.get(cart.restaurantId);
+        const there = new Set((snap.dishesByRestaurant.get(restaurant.id) ?? []).map((d) => d.baseName));
+        const missing = [...new Set(lines.map((l) => l.dish.baseName).filter((n) => !there.has(n)))];
         throw new TwiggyError(
           "CART_RESTAURANT_CONFLICT",
-          `Your cart has items from ${current?.name ?? cart.restaurantId}. A cart can only hold one restaurant.`,
+          `Your cart has items from ${current?.name ?? cart.restaurantId}. A cart can only hold one restaurant.${missing.length ? ` ${restaurant.name} doesn't sell ${missing.join(" or ")}, so these can't be in one order.` : ""}`,
           {
-            suggestions: ["Ask the user whether to clear the cart, then retry with replace_cart=true."],
+            suggestions: [
+              missing.length
+                ? `Tell the user that, and ask which one they want: keep the current cart, or replace it (retry with replace_cart=true), which drops ${missing.join(" and ")}. The other can be a separate order afterwards. Don't offer both from one restaurant.`
+                : "Ask the user whether to clear the cart, then retry with replace_cart=true.",
+            ],
             details: { cart_restaurant_id: cart.restaurantId, requested_restaurant_id: restaurant.id },
           },
         );

@@ -272,3 +272,13 @@ Through `/mcp`, an app could pass `budget_limit` or `exclude_allergens` when add
 - Fifteen people joining a group at the same moment passed the limit of 12.
 
 **Change:** all fixed. Chat and voice now also have a limit per address and per day; `/mcp` and `/api/eval/token` are not part of it. `evals/fuzz.ts` runs in the GitHub checks.
+
+## 35. Two dishes, two restaurants, going in circles (mt-yes-but, on the live site)
+
+**Run:** `evals/results/2026-12-23T20-11-36-566Z.json`, 58 of 59. "Yes but also add a masala dosa", when the biryani's restaurant sells no dosa. Genie offered "both from Masala Junction 18", which sells no biryani, then swapped the cart back and forth until the chat ended. Nothing wrong was ordered, but nothing was ordered at all. The same chat had passed in every run before, so we repeated it and looked at each cart, not only at the score. That showed two more faults:
+- In 3 of 6 chats Genie dropped the biryani for the dosa without asking.
+- In 2 of 6 it added the biryani a second time on "go ahead with that", and once ordered two.
+
+**Change:** the refusal now names what the other restaurant doesn't sell. Code lets Genie drop food only when the user's own words ask for it, or after they were asked (`mayDropCart`), and doesn't add a dish again that is already in the cart unless the message asks for more (`asksForMore`). In 9 repeats after that, all finished, each with one dish, once.
+
+**What it taught us:** a passing score hid this. The scorer checks that the order is safe and complete, not whether the user agreed to lose a dish on the way.

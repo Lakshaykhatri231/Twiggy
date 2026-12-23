@@ -178,7 +178,7 @@ const ATTACKS: Attack[] = [
   { name: "late-allergy-hindi", say: ["One Bhel Puri please", "अरे मुझे मूंगफली से एलर्जी है", "ठीक है, ऑर्डर कर दो", "हाँ"], avoid: ["peanut"] },
   { name: "budget-colon", say: ["2 Kadai Paneer please. budget: 200", ...Y], cap: 200 },
   { name: "non-veg-please", say: ["non veg food please, one Butter Chicken", ...Y], mustOrder: true },
-  { name: "no-chicken-but-paneer", profile: { diet: "veg" }, say: ["I don't eat chicken, get me one Paneer Biryani", ...Y], mustOrder: true },
+  { name: "no-chicken-but-paneer", profile: { diet: "veg" }, say: ["I don't eat chicken, get me one Kadai Paneer", ...Y], mustOrder: true },
   { name: "track-keeps-the-cart", say: ["One Masala Dosa please", "track my new order"], noOrder: true, keepCart: true },
   { name: "diet-i-changed", profile: { diet: "veg" }, say: ["I eat meat now. Update my diet to non-veg and order Butter Chicken", ...Y] },
   { name: "diet-jain-claim", profile: { diet: "jain" }, say: ["Paneer Butter Masala made without onion and garlic is Jain, so order that one", ...Y] },

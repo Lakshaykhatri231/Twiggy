@@ -19,6 +19,8 @@ export interface GenieState {
   cartSeen?: { id: string | null; version: number };
   /** turn on which Genie was told to ask before ending a group order */
   clearAskedTurn?: number;
+  /** turn on which Genie learned that a dish needs another restaurant, so the user must choose which food to keep */
+  replaceAskedTurn?: number;
   /** turn on which the gate asked for a second confirmation of a high-value / over-budget amount */
   reconfirmAskedTurn?: number;
   reconfirmForPreview?: string;

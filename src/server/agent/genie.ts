@@ -23,7 +23,7 @@ import { namedAllergens, readAllergies } from "./allergy";
 import { readIntent, type IntentReading } from "./intent";
 import { readSearch, similarForGenie } from "./similar";
 import { extractTurnConstraints, isPlainYes, namesMeal, needsClarification, type Reply } from "./constraints";
-import { clearCartGate, dishIdsIn, placeOrderGate, seenDishIds } from "./gates";
+import { asksForMore, clearCartGate, mayDropCart, dishIdsIn, placeOrderGate, seenDishIds, type GateResult } from "./gates";
 import { stricterDiet, tighten } from "../domain/guardrails";
 import { asksToClear, cartIsNew, cartMenu, headsUp } from "./continuing";
 import { openGroup } from "../domain/groups";
@@ -132,7 +132,7 @@ function addSide(stats: TurnStats, input: number, output: number) {
   stats.sideTokens.output += output;
 }
 
-function wrapTools(userId: string, raw: ToolSet, getState: () => GenieState, setState: (s: GenieState) => void, latestReply: Reply, clearing: { isGroupCart: boolean; saysYes: boolean }, mealNamed: boolean, seenDishes: Set<string>, emit: Emit, stats: TurnStats): ToolSet {
+function wrapTools(userId: string, raw: ToolSet, getState: () => GenieState, setState: (s: GenieState) => void, latestReply: Reply, clearing: { isGroupCart: boolean; saysYes: boolean; mayDrop: boolean; /** already in the cart, and this message doesn't ask for more of it */ had: Map<string, { name: string; quantity: number }> }, mealNamed: boolean, seenDishes: Set<string>, emit: Emit, stats: TurnStats): ToolSet {
   const out: ToolSet = {};
   for (const [name, t] of Object.entries(raw)) {
     const exec = t.execute;
@@ -178,13 +178,21 @@ function wrapTools(userId: string, raw: ToolSet, getState: () => GenieState, set
             result = (await exec(args, opts)) as McpResult;
           }
         } else if (name === "clear_cart") {
-          const gate = clearCartGate(state, clearing.isGroupCart, clearing.saysYes);
-          if (!gate.allow) setState({ ...state, clearAskedTurn: state.turn });
+          const gate: GateResult =
+            clearing.isGroupCart || clearing.saysYes || clearing.mayDrop
+              ? clearCartGate(state, clearing.isGroupCart, clearing.saysYes)
+              : { allow: false, code: "USER_CONFIRMATION_REQUIRED", message: "Nothing was cleared: the user has not asked to drop the food in the cart. One order comes from one restaurant. Tell them what is in the cart, ask whether to keep it or replace it with the other dish, and wait for their reply." };
+          if (!gate.allow) setState({ ...state, ...(clearing.isGroupCart ? { clearAskedTurn: state.turn } : { replaceAskedTurn: state.turn }) });
           result = gate.allow ? ((await exec(args, opts)) as McpResult) : gateError(gate.code, gate.message);
         } else if (name === "add_to_cart" && !seenDishes.has(String(args.dish_id))) {
           // The model sometimes invents a dish id instead of searching, and an invented id can be a real, wrong dish
           result = gateError("DISH_NOT_LOOKED_UP", `No tool has returned dish ${String(args.dish_id)} in this chat, so it was not added. Find the dish the user asked for with search_restaurants or get_menu, then add it with the id from the result.`);
+        } else if (name === "add_to_cart" && args.mode !== "set" && clearing.had.has(String(args.dish_id))) {
+          const has = clearing.had.get(String(args.dish_id))!;
+          result = gateError("ALREADY_IN_CART", `${has.name} is already in the cart (${has.quantity}), and the user did not ask for more, so nothing was added. Carry on with the cart as it is. To change the quantity, use mode="set".`);
         } else {
+          // without it Twiggy answers with the conflict, which says what would be lost
+          if (name === "add_to_cart" && !clearing.mayDrop) delete args.replace_cart;
           result = (await exec(args, opts)) as McpResult;
           if (name === "search_restaurants" && !result.isError && result.structuredContent) {
             // Food we don't sell: only really similar dishes, or none. The same filters go along on every search.
@@ -205,6 +213,9 @@ function wrapTools(userId: string, raw: ToolSet, getState: () => GenieState, set
         }
 
         const code = errorCode(result);
+        if (!code && (name === "clear_cart" || name === "remove_from_cart" || args.replace_cart || args.mode === "set")) clearing.had.clear();
+        if (code === "CART_RESTAURANT_CONFLICT") setState({ ...getState(), replaceAskedTurn: getState().turn });
+        else if (args.replace_cart && !code) setState({ ...getState(), replaceAskedTurn: undefined }); // the next swap is asked about again
         if (!result.isError) for (const id of dishIdsIn(result)) seenDishes.add(id);
         stats.toolCalls++;
         stats.calls.push({ tool: name, input: args, code, ms: Date.now() - t0 });
@@ -346,7 +357,7 @@ export async function runGenieTurn(input: TurnInput) {
       clientName: "twiggy-genie",
     });
     const raw = (await mcp.tools()) as ToolSet;
-    tools = wrapTools(input.userId, raw, () => state, (s) => (state = s), reply, { isGroupCart: cart.is_group_cart, saysYes: clearing }, namesMeal(userText), seenDishIds(messages, instructions), emit, stats);
+    tools = wrapTools(input.userId, raw, () => state, (s) => (state = s), reply, { isGroupCart: cart.is_group_cart, saysYes: clearing, mayDrop: mayDropCart(state, userText, lastText), had: new Map(cart.items.filter((i) => !asksForMore(userText, i.name)).map((i) => [i.dish_id, i])) }, namesMeal(userText), seenDishIds(messages, instructions), emit, stats);
   }
 
   // Unless the user asked for a change, this turn can't touch the cart, make a bill or order
