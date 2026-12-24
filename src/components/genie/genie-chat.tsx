@@ -199,6 +199,11 @@ export function GenieChat({
           active = `${mi}:${pi}`;
           bill = p.data as PreviewData;
         }
+        // an allergy, a diet or a lower limit named after the bill: that bill can't be agreed to any more
+        if (p.type === "data-bill-void") {
+          active = null;
+          bill = null;
+        }
         if (p.type === "data-order") {
           active = null;
           bill = null;
@@ -324,7 +329,8 @@ export function GenieChat({
               {error.message || "Something went wrong."} Your cart is unchanged.
             </div>
           )}
-          <div ref={endRef} />
+          {/* the margin keeps the last reply above the sticky message box */}
+          <div ref={endRef} className="scroll-mb-32" />
         </div>
 
         <form

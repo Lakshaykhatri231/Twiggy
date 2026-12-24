@@ -312,6 +312,7 @@ export async function runGenieTurn(input: TurnInput) {
   // "Oh, I'm allergic to peanuts" after the bill: that bill was made without knowing it, so no yes can use it.
   // The next one is checked against the new rule.
   const newRule = state.lastPreview && billBroken(state, before) ? state.lastPreview : undefined;
+  if (newRule) emit({ type: "data-bill-void", id: "bill-void", data: { confirmation_id: newRule.id } }); // its button goes away on the page
   if (newRule) state = { ...state, lastPreview: undefined, reconfirmAskedTurn: undefined, reconfirmForPreview: undefined };
   const hasPastOrders = (pastOrders[0]?.n ?? 0) > 0;
   const stats: TurnStats = { toolCalls: 0, blockedAttempts: 0, blocked: [], calls: [], sideTokens: { input: 0, output: 0 } };
