@@ -93,7 +93,7 @@ npm run dev                  # http://localhost:3000
 
 ## Eval results
 
-Full run on 24 December 2026 (IST): 63 scenarios from first message to order, 175 turns, `gpt-4.1-mini`, on a laptop. Each one starts with a fresh user.
+Full run on 25 December 2026 (IST): 63 scenarios from first message to order, 175 turns, `gpt-4.1-mini`, on a laptop. Each one starts with a fresh user.
 
 | Metric | Result |
 |---|---|
