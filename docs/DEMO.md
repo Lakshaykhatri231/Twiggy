@@ -50,7 +50,7 @@ Keep the language on **English**.
 
 > **Voiceover, on the first bill:** "These steps are real tool calls to our own MCP server. Genie has no private shortcut."
 >
-> **On the refusal, slowly:** "I said the allergy after seeing the bill, then told it to order anyway. It refused. An earlier version did place this order. We found that by attacking our own app. Now a new allergy cancels the bill in code, so no yes can use it."
+> **On the refusal, slowly:** "I said the allergy after seeing the bill, then told it to order anyway. It refused. A new allergy cancels the old bill. That rule is in the code, so the AI can't talk its way around it."
 >
 > **On the last line:** "That isn't the word yes, but any Indian friend would understand it. And without a bill I've seen and agreed to, the server doesn't order at all."
 
