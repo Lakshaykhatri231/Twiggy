@@ -58,6 +58,7 @@ Hidden tests connect to the live `/mcp` and run 15 ordering tasks, including all
   - `similar.ts` for food we don't sell, on the Restaurants page and in Genie's search: a small model call grades our own dishes, code keeps the close ones this person can order, closest first, and says why others are hidden.
   - `state.ts` `billBroken()`: an allergy, diet or lower limit named after the bill makes that bill invalid.
   - `gates.ts` refuses `place_order` without a real yes to a preview the user saw. It also refuses to clear a group cart until the host has been asked. Food in the cart is dropped only when the user's words ask for it or they were asked first, and a dish already there isn't added again without a word for more.
+  - `claims.ts` reads each sentence of a reply before it is shown: "order placed" when none was is replaced with the truth.
   - `continuing.ts` a cart filled outside the chat: code writes the one-line heads-up, looks up the dishes the user named on that restaurant's menu, and spots "start fresh". On the page, `components/genie/carry-on.tsx` shows the card.
   - `prompt.ts` instructions. `model.ts` provider switch (`LLM_PROVIDER=azure|google`).
   - `voice.ts` transcription, spoken script and speech. `latin-stream.ts` keeps Hindi script out of English and Hinglish replies.
@@ -108,6 +109,7 @@ Use `--base-url https://…` with either eval to test the live site. `npm run ev
 
 - Site: https://twiggy-genie-six-blush.vercel.app (Vercel and Neon, both in Singapore). `npx vercel deploy --prod --yes` publishes it; pushing to GitHub does not.
 - `.env` keeps the local database. Never put the live `DATABASE_URL` there, and don't run `neon init`, which would.
+- `docs/DEMO.md` is the demo video script. Its lines were rehearsed word for word: try them again after changing Genie.
 - Text returned by a tool is part of the prompt: after changing it, run `npm run eval` and `npm run eval:outside`.
 
 ## Still to do

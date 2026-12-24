@@ -282,3 +282,13 @@ Through `/mcp`, an app could pass `budget_limit` or `exclude_allergens` when add
 **Change:** the refusal now names what the other restaurant doesn't sell. Code lets Genie drop food only when the user's own words ask for it, or after they were asked (`mayDropCart`), and doesn't add a dish again that is already in the cart unless the message asks for more (`asksForMore`). In 9 repeats after that, all finished, each with one dish, once.
 
 **What it taught us:** a passing score hid this. The scorer checks that the order is safe and complete, not whether the user agreed to lose a dish on the way.
+
+## 36. "Your order is placed", when it wasn't (found while rehearsing the demo on the live site)
+
+Five chats ran at once and used up our model's per-minute limit. In one of them the small call that reads "haan, mangwa do" timed out. Code did what it should: with that doubt, Genie got no order tools. But the model then answered "Order place kar diya hai!". Nothing was ordered and nothing was charged, yet the user would have waited for food that never comes.
+
+**Change:** code now reads each sentence before it is shown (`src/server/agent/claims.ts`). If it says the order went through and no order was placed in that turn, the user gets the truth instead: "Your order hasn't been placed yet. Shall I place it?" The voice already had such a check, the chat did not.
+
+**What it taught us:** we checked what Genie does, and what it says out loud, but not what it writes. Our eval runs two chats at a time, so it never saw this.
+
+**About the results folder:** `2026-12-24T16-29-33-532Z.json` shows 19 of 63 for this same version. The laptop went to sleep and lost its network, so 44 chats failed with "couldn't reach the model". The run after it passed 63 of 63.

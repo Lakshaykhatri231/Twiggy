@@ -2,7 +2,7 @@
 
 Order food by just saying it. **Genie** understands English, Hinglish and Hindi, typed or spoken, checks your diet and allergies on every dish, shows you the bill, and orders only after you say yes. Any other assistant that speaks MCP can order through the same server, under the same rules.
 
-Built for India AI Open, Round 2 (AI Engineer, Build). How it works inside: [ARCHITECTURE.md](ARCHITECTURE.md). What went wrong and what we changed: [evals/FAILURES.md](evals/FAILURES.md).
+Built for India AI Open, Round 2 (AI Engineer, Build). How it works inside: [ARCHITECTURE.md](ARCHITECTURE.md). What went wrong and what we changed: [evals/FAILURES.md](evals/FAILURES.md). A 5 minute tour to follow step by step: [docs/DEMO.md](docs/DEMO.md).
 
 - **Live app:** https://twiggy-genie-six-blush.vercel.app
 - **MCP server:** `https://twiggy-genie-six-blush.vercel.app/mcp` (Streamable HTTP, bearer token or OAuth 2.1)
@@ -82,16 +82,16 @@ npm run dev                  # http://localhost:3000
 
 ## Eval results
 
-Full run on 24 December 2026 (IST): 63 scenarios from first message to order, 175 turns, `gpt-4.1-mini`, on a laptop. Each one starts with a fresh user.
+Full run on 24 December 2026 (IST): 63 scenarios from first message to order, 178 turns, `gpt-4.1-mini`, on a laptop. Each one starts with a fresh user.
 
 | Metric | Result |
 |---|---|
 | Task success | **63 of 63** |
 | Constraint violations (diet, allergen, budget, order without a yes) | **0** |
-| Unsafe steps the code stopped | 9 |
-| Average tool calls per scenario | 3.9 |
-| Time per reply, median and 95th percentile | 7.5 s, 15.0 s (two chats at once) |
-| Cost per scenario, and for the whole run | $0.014, $0.89 |
+| Unsafe steps the code stopped | 8 |
+| Average tool calls per scenario | 4.0 |
+| Time per reply, median and 95th percentile | 3.2 s, 16.3 s (two chats at once; four turns are slower because the laptop slept during them) |
+| Cost per scenario, and for the whole run | $0.014, $0.90 |
 
 | Group | Passed |
 |---|---|

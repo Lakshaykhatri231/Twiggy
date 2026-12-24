@@ -32,6 +32,7 @@ import { buildInstructions } from "./prompt";
 import { llm, modelId, providerOptions } from "./model";
 import { billBroken, billChangedByOthers, mergeTurn, parseState, previewState, type GenieState } from "./state";
 import { latinOnly } from "./latin-stream";
+import { honestAboutOrders } from "./claims";
 import type { Language } from "@/lib/language";
 
 /** The largest budget_limit the tools accept: more than any cart can cost. */
@@ -363,6 +364,14 @@ export async function runGenieTurn(input: TurnInput) {
   // Unless the user asked for a change, this turn can't touch the cart, make a bill or order
   const usable = intent !== "act" ? Object.fromEntries(Object.entries(tools).filter(([name]) => !CART_TOOLS.has(name))) : tools;
 
+  /** Asked when Genie says that an order went through. An empty cart after an earlier order means it is talking about that one. */
+  const orderClaim = () => {
+    const did = (...names: string[]) => stats.calls.some((c) => names.includes(c.tool) && !c.code);
+    const hasOrdered = hasPastOrders || Boolean(state.lastOrderId);
+    if (did("place_order") || (hasOrdered && cart.empty && !did("add_to_cart"))) return "fine";
+    return hasOrdered ? "add" : "replace";
+  };
+
   const result = streamText({
     model: llm(),
     instructions,
@@ -375,7 +384,7 @@ export async function runGenieTurn(input: TurnInput) {
     // An outdated bill: make the new one first. Told only in words, the model kept trusting the old bill in the chat.
     prepareStep: ({ stepNumber }) => (stepNumber === 0 && clearing && usable.clear_cart ? { toolChoice: { type: "tool", toolName: "clear_cart" } } : stepNumber === 0 && oldBill && usable.preview_order ? { toolChoice: { type: "tool", toolName: "preview_order" } } : stepNumber >= (intent === "act" ? MAX_STEPS : 5) - 1 ? { toolChoice: "none" } : undefined),
     temperature: 0.2,
-    ...(language && language !== "hi" ? { experimental_transform: latinOnly() } : {}),
+    experimental_transform: [...(language && language !== "hi" ? [latinOnly()] : []), honestAboutOrders(orderClaim, language)],
     providerOptions: providerOptions(),
   });
 
