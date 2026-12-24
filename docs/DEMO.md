@@ -1,6 +1,6 @@
 # Demo script
 
-A tour of Twiggy Genie in under 6 minutes. Use it to record the video, or follow the same steps yourself on the [live site](https://twiggy-genie-six-blush.vercel.app).
+A tour of Twiggy Genie in under 6 minutes. Use it to record the video, or follow the same steps yourself on the [live site](https://twiggy-genie-six-blush.vercel.app). The finished video is [on YouTube](https://youtu.be/OA1IrwrkVMg).
 
 **Type** and **Say to Genie** lines are exact: they were rehearsed on the live site. **Voiceover** lines are only a guide, so put them in your own words.
 
