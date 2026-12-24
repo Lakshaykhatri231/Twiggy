@@ -79,7 +79,7 @@ Click **New chat**, choose **Hinglish**, then click the mic for each line.
 
 If the mic hears a line wrong, type it instead and carry on.
 
-## 6. Suggestions for the time and weather (3:40 to 4:10)
+## 6. Suggestions, and a memory of what you like (3:40 to 4:25)
 
 Click **New chat** and switch back to **English**.
 
@@ -88,12 +88,14 @@ Click **New chat** and switch back to **English**.
 | Point at the suggestions on the empty chat | Dishes picked for this time of day |
 | Type `What's good for the weather right now?` | Dishes that fit this hour and the real weather in Pune |
 | Type `get me the first one` | A bill for the first dish |
+| Click **New chat** | The welcome page shows "Your usual" |
+| Type `order my usual` | A bill for the Gulab Jamun from scene 5. Leave it there |
 
-The dishes change with the hour and the weather, so don't name one in the voiceover.
+The dishes change with the hour and the weather, so don't name one in the voiceover. The memory part needs the orders from scenes 3 and 5.
 
-> **Voiceover:** "Don't know what to eat? Genie looks at the time and the real weather in my city, and suggests food that fits both, and my diet."
+> **Voiceover:** "Don't know what to eat? Genie looks at the time and the real weather in my city, and suggests food that fits both, and my diet. It also remembers my past orders, so I can just say, order my usual. It still checks my rules, and shows me the bill."
 
-## 7. Order with friends (4:10 to 4:55)
+## 7. Order with friends (4:25 to 5:10)
 
 | Do | What appears |
 |---|---|
@@ -104,7 +106,7 @@ The dishes change with the hour and the weather, so don't name one in the voiceo
 
 > **Voiceover:** "Friends join with a link, no account needed. Everyone's diet is respected, and my allergies apply to the whole bag."
 
-## 8. Any AI can order, under the same rules (4:55 to 5:30)
+## 8. Any AI can order, under the same rules (5:10 to 5:45)
 
 | Do | What appears |
 |---|---|
@@ -113,7 +115,7 @@ The dishes change with the hour and the weather, so don't name one in the voiceo
 
 > **Voiceover:** "The same MCP server works in Claude, Cursor or any MCP client, with the same checks. And we test all of this: every ordering chat is here, with the failures written up in the repo."
 
-## 9. Close (5:30 to 5:40)
+## 9. Close (5:45 to 5:55)
 
 > **Voiceover:** "Twiggy Genie: just say what you want. It checks everything, and it orders only when you say yes."
 
