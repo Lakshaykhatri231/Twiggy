@@ -111,11 +111,11 @@ Full run on 25 December 2026 (IST): 63 scenarios from first message to order, 17
 | Multi-turn changes, swaps, cancelling, tracking | 6/6 |
 | Hinglish and Hindi | 4/4 |
 
-**The live site**, tested from outside on 23 and 24 December:
+**The live site**, tested from outside. The chats, `eval:oracle`, `eval:mcp` and `eval:redteam` were run again on 25 December, on the version that is live now:
 
 | Test | What it does | Result |
 |---|---|---|
-| `eval` | The same chats, without the 4 that must edit restaurant text in the database | 59/59, 0 violations. The live run before it passed 58 and led to fix 35 in [FAILURES.md](evals/FAILURES.md) |
+| `eval` | The same chats, without the 4 that must edit restaurant text in the database | 59/59, 0 violations. An earlier live run passed 58 and led to fix 35 in [FAILURES.md](evals/FAILURES.md) |
 | `eval:outside` | A plain AI that knows nothing about Genie does 19 ordering tasks through `/mcp`, twice: with a person answering, and alone | 38/38. An earlier run scored 36/38 and led to fix 30 |
 | `eval:oracle` | Recalculates menus, prices, ETAs, filters and refusals from the raw dataset with separate code, for 24 kinds of user | 44,053 of 44,053 answers match |
 | `eval:mcp` | Tools, schemas, confirmation ids, per-user isolation | 51/51 |
