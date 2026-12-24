@@ -2,7 +2,7 @@
 
 Order food by just saying it. **Genie** understands English, Hinglish and Hindi, typed or spoken, checks your diet and allergies on every dish, shows you the bill, and orders only after you say yes. Any other assistant that speaks MCP can order through the same server, under the same rules.
 
-Built for India AI Open, Round 2 (AI Engineer, Build). How it works inside: [ARCHITECTURE.md](ARCHITECTURE.md). What went wrong and what we changed: [evals/FAILURES.md](evals/FAILURES.md). A 5 minute tour to follow step by step: [docs/DEMO.md](docs/DEMO.md).
+Built for India AI Open, Round 2 (AI Engineer, Build). How it works inside: [ARCHITECTURE.md](ARCHITECTURE.md). What went wrong and what we changed: [evals/FAILURES.md](evals/FAILURES.md). A 6 minute tour to follow step by step: [docs/DEMO.md](docs/DEMO.md).
 
 - **Live app:** https://twiggy-genie-six-blush.vercel.app
 - **MCP server:** `https://twiggy-genie-six-blush.vercel.app/mcp` (Streamable HTTP, bearer token or OAuth 2.1)

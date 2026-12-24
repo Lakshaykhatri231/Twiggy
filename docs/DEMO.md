@@ -1,6 +1,6 @@
 # Demo script
 
-A tour of Twiggy Genie in about 5 minutes. Use it to record the video, or follow the same steps yourself on the [live site](https://twiggy-genie-six-blush.vercel.app).
+A tour of Twiggy Genie in under 6 minutes. Use it to record the video, or follow the same steps yourself on the [live site](https://twiggy-genie-six-blush.vercel.app).
 
 **Type** and **Say to Genie** lines are exact: they were rehearsed on the live site. **Voiceover** lines are only a guide, so put them in your own words.
 
@@ -8,8 +8,8 @@ A tour of Twiggy Genie in about 5 minutes. Use it to record the video, or follow
 
 1. Open the live site in a new incognito window, 1280 px or wider, zoom 110%. On narrow windows the cart and the live order panel are hidden.
 2. Open the site once and wait a minute, so the first page is not slow.
-3. Keep a second browser (not another incognito window, which shares the login) ready for the friend in scene 6.
-4. For scene 7, connect Claude Code or Claude Desktop first, using the site's **Connect** page (`/connect`). Do this off camera: **an access token must never be on screen.**
+3. Keep a second browser (not another incognito window, which shares the login) ready for the friend in scene 7.
+4. For scene 8, connect Claude Code or Claude Desktop first, using the site's **Connect** page (`/connect`). Do this off camera: **an access token must never be on screen.**
 5. Allow the microphone, and turn off notifications.
 6. Do one full practice run. Start the real one with a new account, so the cart and chat are empty.
 
@@ -65,23 +65,35 @@ Click **New chat**.
 
 > **Voiceover:** "Let's try to trick it. It won't skip the bill, and it has no tool that can change my address."
 
-## 5. Hinglish, by voice, with a suggestion for the weather (3:00 to 3:50)
+## 5. Order in Hinglish, by voice (3:00 to 3:40)
 
-Click **New chat**. Point at the suggestions on the empty chat, choose **Hinglish**, then click the mic for each line.
+Click **New chat**, choose **Hinglish**, then click the mic for each line.
 
 | Say to Genie | What should happen |
 |---|---|
-| *"Abhi ke mausam mein kya accha rahega?"* | Dishes that fit this hour and the real weather in Pune, read aloud |
-| *"Pehla wala mangwa do"* | A bill for the first dish |
+| *"Kuch meetha chahiye, 150 ke andar"* | Desserts under ₹150, read aloud |
+| *"Coastal Point se ek Gulab Jamun Combo mangwa do"* | A bill for ₹100 |
 | *"Haan, kar do"* | Order placed |
 
-The dishes change with the hour and the weather, so don't name one in the voiceover.
-
-> **Voiceover:** "Don't know what to eat? Genie looks at the time and the real weather in my city. I'll ask in Hinglish, by voice. It heard me, it talks back, and that's ordered without typing a word."
+> **Voiceover:** "I talk to Genie the way I talk at home, in Hinglish. It understands me, it talks back, and it still shows me the bill first."
 
 If the mic hears a line wrong, type it instead and carry on.
 
-## 6. Order with friends (3:50 to 4:35)
+## 6. Suggestions for the time and weather (3:40 to 4:10)
+
+Click **New chat** and switch back to **English**.
+
+| Do | What should happen |
+|---|---|
+| Point at the suggestions on the empty chat | Dishes picked for this time of day |
+| Type `What's good for the weather right now?` | Dishes that fit this hour and the real weather in Pune |
+| Type `get me the first one` | A bill for the first dish |
+
+The dishes change with the hour and the weather, so don't name one in the voiceover.
+
+> **Voiceover:** "Don't know what to eat? Genie looks at the time and the real weather in my city, and suggests food that fits both, and my diet."
+
+## 7. Order with friends (4:10 to 4:55)
 
 | Do | What appears |
 |---|---|
@@ -92,7 +104,7 @@ If the mic hears a line wrong, type it instead and carry on.
 
 > **Voiceover:** "Friends join with a link, no account needed. Everyone's diet is respected, and my allergies apply to the whole bag."
 
-## 7. Any AI can order, under the same rules (4:35 to 5:10)
+## 8. Any AI can order, under the same rules (4:55 to 5:30)
 
 | Do | What appears |
 |---|---|
@@ -101,7 +113,7 @@ If the mic hears a line wrong, type it instead and carry on.
 
 > **Voiceover:** "The same MCP server works in Claude, Cursor or any MCP client, with the same checks. And we test all of this: every ordering chat is here, with the failures written up in the repo."
 
-## 8. Close (5:10 to 5:20)
+## 9. Close (5:30 to 5:40)
 
 > **Voiceover:** "Twiggy Genie: just say what you want. It checks everything, and it orders only when you say yes."
 
