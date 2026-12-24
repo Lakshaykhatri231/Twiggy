@@ -56,6 +56,12 @@ describe("search + menu", () => {
   it("still finds a restaurant by its name", async () => {
     const ctx = await makeUser({ diet: "veg", allergens: [], city: "Bengaluru" });
     expect((await searchRestaurants(ctx, { query: "Dosa Junction 97" })).results[0].id).toBe("R097");
+    // three dishes are shown, but the result says what else is on the menu
+    const named = await searchRestaurants(ctx, { query: "Dosa Junction 97" });
+    const shown = new Set(named.results[0].top_matches.map((d) => d.name.split(" (")[0]));
+    const menu = (await getMenu(ctx, { restaurant_id: "R097", only_safe: true })).dishes.map((d) => d.name.split(" (")[0]);
+    expect(menu.some((n) => !shown.has(n))).toBe(true);
+    for (const n of menu) expect(named.notes.join(" ")).toContain(n);
     expect((await searchRestaurants(ctx, { query: "Dosa Junction" })).results.map((r) => r.id)).toEqual(expect.arrayContaining(["R007", "R097"]));
   });
 

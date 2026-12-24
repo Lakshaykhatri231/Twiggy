@@ -291,4 +291,12 @@ Five chats ran at once and used up our model's per-minute limit. In one of them 
 
 **What it taught us:** we checked what Genie does, and what it says out loud, but not what it writes. Our eval runs two chats at a time, so it never saw this.
 
+## 37. "Grill Cafe 59 doesn't have Kung Pao Chicken", when it does (found while filming the demo)
+
+"Get me one Kung Pao Chicken (Combo) from Grill Cafe 59." Genie searched for the restaurant, got its three best rated dishes, took them for the whole menu and said the dish wasn't there. The same happened with the next restaurant, so no order was placed. The same words had worked 3 of 3 times the day before.
+
+**Change:** when a search names a restaurant, the result now also lists every dish there that fits the user, and says where to get sizes and prices (`src/server/domain/search.ts`). It is in the tool and not in Genie's prompt, so other AI apps get it too.
+
+**What it taught us:** three good rehearsals are not proof. A tool that shows part of a list has to say that it is only a part.
+
 **About the results folder:** `2026-12-24T16-29-33-532Z.json` shows 19 of 63 for this same version. The laptop went to sleep and lost its network, so 44 chats failed with "couldn't reach the model". The run after it passed 63 of 63.

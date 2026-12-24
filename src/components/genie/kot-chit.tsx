@@ -43,7 +43,7 @@ export function KotChit({ cart, onGroup, emptyText = "Tell Genie what you feel l
       </p>
       <p className="text-[11px] text-[#6b6a60]">Taxes included · free delivery{cart.eta_minutes ? ` · ~${cart.eta_minutes} min` : ""}</p>
       {cart.warnings?.filter((w) => !/not track/.test(w)).map((w) => (
-        <p key={w} className="mt-2 text-[12px] text-[#a3281f]">{w}</p>
+        <p key={w} className="mt-2 text-[12px] text-[#a3281f]">{w.replace("the user's", "your")}</p>
       ))}
       {onGroup && !cart.is_group_cart && (
         <button type="button" onClick={onGroup} className="mt-3 w-full rounded-md border border-dashed border-[#b9b6a8] py-1.5 text-[12px] hover:bg-[#f1efe6]">

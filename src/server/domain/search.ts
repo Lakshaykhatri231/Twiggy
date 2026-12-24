@@ -417,6 +417,11 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
     for (const r of exact.filter((x) => !x.accepting_orders)) {
       notes.push(`${r.name} (${r.id}) is closed and not accepting orders right now. Tell the user that plainly first, then offer open alternatives.`);
     }
+    // Without this, an agent took the three best rated dishes for the whole menu and said that the rest isn't sold there.
+    for (const r of exact.filter((x) => x.accepting_orders && x.safe_dish_count > x.top_matches.length).slice(0, 2)) {
+      const sells = new Set((snap.dishesByRestaurant.get(r.id) ?? []).filter((d) => checkDish(toDishLike(d), c).ok).map((d) => d.name.split(" (")[0]));
+      notes.push(`top_matches shows only a few of the ${r.safe_dish_count} dishes at ${r.name} that fit this user. It sells: ${[...sells].join(", ")}. For the sizes, prices and dish ids of these, call get_menu with restaurant_id "${r.id}".`);
+    }
   }
   if (q && !results.some((r) => r.name_match >= 0.99)) {
     if (looksLikeName && results.some((r) => r.name_match > 0)) {
