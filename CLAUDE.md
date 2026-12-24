@@ -112,6 +112,6 @@ Use `--base-url https://…` with either eval to test the live site. `npm run ev
 - `docs/DEMO.md` is the demo video script. Its lines were rehearsed word for word: try them again after changing Genie.
 - Text returned by a tool is part of the prompt: after changing it, run `npm run eval` and `npm run eval:outside`.
 
-## Still to do
+## Status
 
-Try the live `/mcp` in Claude Desktop or Cursor. Ask before anything public or that needs the owner's accounts.
+The live `/mcp` was tried in Claude with OAuth on 2026-12-25: refusal, bill, approval form, order and tracking all worked. Not tried in Cursor. Ask before anything public or that needs the owner's accounts.

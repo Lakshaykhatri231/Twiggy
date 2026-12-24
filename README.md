@@ -37,7 +37,15 @@ curl -s -X POST https://twiggy-genie-six-blush.vercel.app/api/eval/token \
 - "मुझे कुछ मीठा चाहिए" or, with the mic, "ek masala dosa mangwa do"
 - "what's my usual?" after a few orders
 
-**Connect your own assistant:** the app's `/connect` page has copy-paste setup. For MCP Inspector:
+**Connect your own assistant:** the app's `/connect` page has copy-paste setup. In Claude, add a custom connector with the MCP URL above and sign in with a test login.
+
+This is Claude ordering from the live server as Kabir, who is allergic to peanuts. It can't add the Vada Pav, and the order goes through only after Twiggy's own approval form is accepted:
+
+| Peanut dish refused | Approval before ordering |
+|---|---|
+| ![Claude says Vada Pav is blocked because of a peanut allergy and offers safe dishes](docs/claude-allergy.png) | ![Claude shows the bill and Twiggy's form asks to approve the order for ₹228](docs/claude-approval.png) |
+
+For MCP Inspector:
 
 ```bash
 npx @modelcontextprotocol/inspector --transport http \
@@ -67,7 +75,7 @@ npm run dev                  # http://localhost:3000
 |---|---|---|
 | M1 | Sign up, log in, profile (address, diet, allergens, budget), per-user carts and orders | Done |
 | M2 | Search with filters, menus, carts, order lifecycle, closed restaurants blocked | Done |
-| M3 | MCP server: typed inputs and outputs, per-user tokens and OAuth 2.1, confirmation ids | Done; used live from Claude Code and MCP Inspector |
+| M3 | MCP server: typed inputs and outputs, per-user tokens and OAuth 2.1, confirmation ids | Done; used live from Claude, Claude Code and MCP Inspector |
 | M4 | Genie: multi-turn changes, one clarifying question, preview and yes before ordering | Done |
 | M5 | Guardrails in code: allergens, diet, ask again above ₹2,000, injected restaurant text | Done |
 | M6 | Evals: all 40 sample intents and 23 more scenarios | Done, results below |
