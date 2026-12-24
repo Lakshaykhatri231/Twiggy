@@ -2,6 +2,11 @@
 
 Twiggy is one Next.js app with three parts: a commerce backend, a remote MCP server, and Genie, a web agent. The main decision is that **every path to an order goes through the same domain code**. Genie gets no private shortcut: it is a real MCP client of our own `/mcp`.
 
+![Web pages, other AI apps and Genie all reach one domain layer. Genie goes through /mcp with your own token, and every request passes auth.](docs/diagrams/system.png)
+
+<details>
+<summary>The same diagram as text</summary>
+
 ```mermaid
 flowchart LR
   subgraph Clients
@@ -31,6 +36,8 @@ flowchart LR
   A --> P
 ```
 
+</details>
+
 | Folder | Job |
 |---|---|
 | `src/server/domain/` | Every business rule. Nothing outside it writes a cart or an order |
@@ -40,6 +47,11 @@ flowchart LR
 | `src/app/`, `src/components/` | Pages, REST routes, UI |
 
 ## How an order is placed
+
+![You ask, Genie reads your limits in code, the server makes a bill with a confirmation id, you say yes, the gate checks it, and the server checks everything again before ordering.](docs/diagrams/order.png)
+
+<details>
+<summary>The same diagram as text</summary>
 
 ```mermaid
 sequenceDiagram
@@ -60,6 +72,8 @@ sequenceDiagram
   M->>D: one transaction: check everything again, use the id once
   D-->>U: order placed, live status
 ```
+
+</details>
 
 ## Guardrails
 
@@ -94,6 +108,11 @@ The pattern is always the same: **a small model call may label, code decides, an
 
 ## Data model
 
+![Tables: users own profiles, tokens, conversations and carts; a cart is billed as order previews; a preview becomes at most one order; orders have events; group orders have members.](docs/diagrams/data.png)
+
+<details>
+<summary>The same diagram as text</summary>
+
 ```mermaid
 erDiagram
   users ||--|| profiles : has
@@ -110,6 +129,8 @@ erDiagram
   users ||--o{ conversations : "chats in"
 ```
 
+</details>
+
 - **Isolation:** the user id always comes from the session or token, never from an input. Another user's order id answers "not found".
 - **Tokens** are stored only as SHA-256 hashes, and passwords as argon2id.
 - **One active cart per user** is a unique index in the database, not a check in code.
@@ -118,11 +139,18 @@ erDiagram
 
 ## Order lifecycle
 
+![An order moves along one stem: placed, accepted, cooking, on the way, delivered](docs/diagrams/life.png)
+
 `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`. Each order gets a full timetable when it is placed, and its status is worked out from the clock whenever someone looks. This needs no background worker, so it works on serverless hosting. `SIM_TIME_SCALE` speeds the clock up for demos; the first 60 seconds always allow cancelling. The chat and the order page receive changes over Server-Sent Events.
 
 ETA = slowest dish's `prep_minutes` + travel time (straight-line distance × 1.3 at 25 km/h).
 
 ## Memory of past orders
+
+![My usual: the restaurant you named, else a clear habit at this time of day, else your overall usual, always checked again today.](docs/diagrams/usual.png)
+
+<details>
+<summary>The same diagram as text</summary>
 
 ```mermaid
 flowchart TD
@@ -133,6 +161,8 @@ flowchart TD
   T -- no --> O[Overall usual]
   R & S & O --> K[Check again: today's diet, allergens, open now, in range]
 ```
+
+</details>
 
 It is read from the orders table each time. There is no vector store: the question is "what did this person order most", which is a count, not a similarity search. An address is never taken from memory.
 
