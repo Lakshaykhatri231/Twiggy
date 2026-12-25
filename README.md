@@ -148,9 +148,11 @@ Success is judged from the real cart and order in the database, not from what Ge
 
 I used Claude Code as my coding partner, and it wrote most of the code. I decided what to build, which trade-offs to accept, and which model and voice to use. Then I used the app myself, typing and speaking to Genie like a normal customer, and sent back whatever felt wrong.
 
-Some of the most useful fixes came from that:
+Many fixes came from that. A few examples:
 - I said "karo karo" to confirm an order and Genie didn't take it as a yes.
 - I asked for options and it placed an order instead.
 - I asked for biryani and it offered me a dessert place.
 
-These and the other failures are in [evals/FAILURES.md](evals/FAILURES.md). Commits made with Claude's help have a `Co-Authored-By` line.
+There were many more like these, from a voice that sounded robotic to a new chat that still had old food in the cart.
+
+The failures and what changed after each are in [evals/FAILURES.md](evals/FAILURES.md). Commits made with Claude's help have a `Co-Authored-By` line.
