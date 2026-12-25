@@ -143,8 +143,10 @@ async function races() {
       const more = await u.call("add_to_cart", { dish_id: sibling.id });
       const pv = await u.call("preview_order");
       report("a limit given once is remembered for that cart", more.code === "BUDGET_EXCEEDED" || pv.code === "BUDGET_EXCEEDED", `add ${more.code || "ok"}, bill ${pv.code || "ok"}`);
-      const raised = await u.call("add_to_cart", { dish_id: sibling.id, budget_limit: 5000 });
-      report("a new amount replaces the limit", raised.ok, raised.code);
+      const alone = await u.call("add_to_cart", { dish_id: sibling.id, budget_limit: 5000 });
+      report("an app can't raise the limit on its own", alone.code === "BUDGET_EXCEEDED", alone.code || "ok");
+      const raised = await u.call("add_to_cart", { dish_id: sibling.id, budget_limit: 5000, user_raised_limit: true });
+      report("a new amount from the user replaces the limit", raised.ok, raised.code);
     })(),
     (async () => {
       const u = await user({ allergens: [], diet: "nonveg" });

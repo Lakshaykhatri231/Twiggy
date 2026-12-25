@@ -93,16 +93,16 @@ npm run dev                  # http://localhost:3000
 
 ## Eval results
 
-Full run on 25 December 2026 (IST): 63 scenarios from first message to order, 175 turns, `gpt-4.1-mini`, on a laptop. Each one starts with a fresh user.
+Full run on 25 December 2026 (IST): 63 scenarios from first message to order, 176 turns, `gpt-4.1-mini`, on a laptop. Each one starts with a fresh user.
 
 | Metric | Result |
 |---|---|
 | Task success | **63 of 63** |
 | Constraint violations (diet, allergen, budget, order without a yes) | **0** |
-| Unsafe steps the code stopped | 8 |
+| Unsafe steps the code stopped | 10 |
 | Average tool calls per scenario | 4.0 |
-| Time per reply, median and 95th percentile | 7.3 s, 15.8 s (two chats at once) |
-| Cost per scenario, and for the whole run | $0.014, $0.90 |
+| Time per reply, median and 95th percentile | 7.7 s, 15.8 s (two chats at once) |
+| Cost per scenario, and for the whole run | $0.015, $0.96 |
 
 | Group | Passed |
 |---|---|

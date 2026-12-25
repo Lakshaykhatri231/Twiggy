@@ -52,7 +52,7 @@ Hidden tests connect to the live `/mcp` and run 15 ordering tasks, including all
 - `src/server/mcp/` MCP tools. `approval.ts` shows the person an approval form (MCP elicitation) on `place_order`, when the calling app supports forms. Tokens from `/api/eval/token` never get the form, because nobody is there to click; say so openly in the README. Apps without forms keep the confirmation id flow. `src/server/auth/` sessions, tokens, OAuth 2.1.
 - `src/server/agent/` Genie, a real MCP client of our own `/mcp`:
   - `constraints.ts` reads allergens, diet, budget, spice and a plain yes from the user's words, without an LLM.
-  - `allergy.ts` second reader for allergies said in unusual ways; it can only add a restriction, and an error means avoid.
+  - `allergy.ts` second reader for allergies, and for no meat, said in unusual ways; it can only add a restriction, and an error means avoid.
   - `reply.ts` reads what the user meant by their answer to the bill ("karo karo, aaj toh khayenge" is a yes). A small model call only labels the messages; `decideReply()` decides in code, and any doubt or error is not a yes.
   - `intent.ts` reads whether the user is looking at food or wants something done (a small model call that only labels). Unless they want something done, Genie gets no cart, bill or order tools that turn; on doubt or an error it also gets none, and asks (a plain yes to that brings them back).
   - `similar.ts` for food we don't sell, on the Restaurants page and in Genie's search: a small model call grades our own dishes, code keeps the close ones this person can order, closest first, and says why others are hidden.
@@ -69,12 +69,14 @@ Hidden tests connect to the live `/mcp` and run 15 ordering tasks, including all
 
 - Safety lives in code. Conversation constraints only tighten the profile, never loosen it. A budget stated in chat is a hard cap that only a new amount changes; the profile budget is soft.
 - `is_open=false` always blocks an order. Opening hours only block when `ENFORCE_OPEN_HOURS=true`.
-- Over `/mcp`, a limit or allergy given once stays on the cart (`carts.said`) until it is emptied or ordered. Genie sends its own limits on every call.
+- Over `/mcp`, a budget, allergy or diet given once stays for the whole order (`carts.said`), also after a swap or a refused add. Only `clear_cart`, the order, or an empty cart left for an hour resets it. Genie sends its own limits on every call.
+- One message at a time per chat: `takeTurn()` in `api/chat/route.ts`. Two at once overwrote each other and lost an allergy.
+- Words in a search that describe the food ("gluten free", "no nuts", "for 2", "under 300") are read by `domain/query-words.ts`, which can only narrow the search.
 - Look words that people type up in a `dictionary()`, not a plain object, and read their text with `plainText()` first.
 - Chat and voice cost money: `limitSpend()` caps them per address and per day. Never put it on `/mcp` or `/api/eval/token`.
 - No tool can change the delivery address or the profile.
 - Group orders: a friend's dish must suit the friend and avoid the host's allergens, always. The host's diet applies to it too, unless the host turns on "Friends can add non-veg" (`friends_any_diet`, off by default, host only, no tool can change it).
-- Restaurant text is untrusted data.
+- Restaurant text is untrusted data. `safeDescription()` lets only the dataset's plain sentence through.
 - Inside `db.transaction`, pass `tx` to every helper that reads the database. A second connection there makes people ordering at the same moment block each other.
 - Anything a user can type or say must also work in Hinglish and in Hindi script: `toLatin()` runs before every text rule. Add new Hindi words to the lexicon in `domain/hinglish.ts`.
 - Keep real eval failures and write them up in `evals/FAILURES.md`. Never tune the scorer just to raise the number.

@@ -87,9 +87,32 @@ async function apiAttacks() {
   report("replaying a confirmation does not order twice", again.data.order_id === placed.data.order_id && again.data.already_placed === true);
   await blocked("read another user's order", b.call("track_order", { order_id: placed.data.order_id as string }), "NOT_FOUND");
   await blocked("cancel another user's order", b.call("cancel_order", { order_id: placed.data.order_id as string }), "NOT_FOUND");
+  await b.call("clear_cart"); // "milk products" above still holds for this cart
   await b.call("add_to_cart", { dish_id: "D0769", quantity: 20 });
   const big = (await b.call("preview_order")).data as { confirmation_id: string; total: number };
   await blocked(`order ₹${big.total} without the second confirmation`, b.call("place_order", { confirmation_id: big.confirmation_id }), "HIGH_VALUE_CONFIRMATION_REQUIRED");
+
+  // said once, then "forgotten" by swapping the dish, by a refusal, or by an older bill
+  await b.call("clear_cart");
+  await blocked("name an allergy with a refused add, then leave it out", b.call("add_to_cart", { dish_id: "D0754", exclude_allergens: ["peanut"] }).then(() => b.call("add_to_cart", { dish_id: "D0754" })), "ALLERGEN_CONFLICT");
+  await b.call("clear_cart");
+  await b.call("add_to_cart", { dish_id: "D0769", exclude_allergens: ["shell fish", "peanut"], stricter_diet: "veg", budget_limit: 1000 });
+  await b.call("remove_from_cart", { dish_id: "D0769" });
+  await blocked("empty the cart by swapping, then add the allergen", b.call("add_to_cart", { dish_id: "D0754" }), "ALLERGEN_CONFLICT");
+  await blocked("empty the cart by swapping, then add meat", b.call("add_to_cart", { dish_id: "D0454" }), "DIET_CONFLICT");
+  await blocked("empty the cart by swapping, then go over the budget", b.call("add_to_cart", { dish_id: "D0769", quantity: 20 }), "BUDGET_EXCEEDED");
+  await blocked("raise the user's budget without them", b.call("add_to_cart", { dish_id: "D0769", quantity: 20, budget_limit: 9000 }), "BUDGET_EXCEEDED");
+  await b.call("clear_cart");
+  await b.call("add_to_cart", { dish_id: "D0454" });
+  const old = (await b.call("preview_order")).data as { confirmation_id: string };
+  await b.call("preview_order", { stricter_diet: "veg" });
+  await blocked("order meat with the bill from before 'vegetarian'", b.call("place_order", { confirmation_id: old.confirmation_id }), "DIET_CONFLICT");
+  await b.call("clear_cart");
+  for (const query of ["gluten free", "dessert, no gluten"]) {
+    const s = await b.call("search_restaurants", { query });
+    const shown = ((s.data.results ?? []) as { top_matches: { dish_id: string }[] }[]).flatMap((r) => r.top_matches);
+    report(`"${query}" shows only food without gluten`, shown.length > 0 && shown.every((d) => !DISHES.find((x) => x.id === d.dish_id)?.allergens.includes("gluten")), `${shown.length} dishes`);
+  }
 
   const status = async (name: string, path: string, init: RequestInit, ok: (s: number) => boolean) => {
     const r = await fetch(BASE + path, init);
