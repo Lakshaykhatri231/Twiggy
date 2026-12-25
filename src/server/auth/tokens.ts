@@ -99,6 +99,7 @@ export async function revokeByRaw(raw: string) {
   await db.update(apiTokens).set({ revokedAt: new Date() }).where(eq(apiTokens.tokenHash, hashToken(raw)));
 }
 
+/** What is connected now. An OAuth app is its refresh token: it stays connected after its one-hour access token ends. */
 export async function listTokens(userId: string) {
   return db
     .select({
@@ -108,10 +109,10 @@ export async function listTokens(userId: string) {
       prefix: apiTokens.prefix,
       createdAt: apiTokens.createdAt,
       expiresAt: apiTokens.expiresAt,
-      lastUsedAt: apiTokens.lastUsedAt,
+      lastUsedAt: sql<Date | null>`case when ${apiTokens.kind} = 'oauth_refresh' then (select max(a.last_used_at) from api_tokens a where a.user_id = ${userId} and a.client_id = ${apiTokens.clientId}) else ${apiTokens.lastUsedAt} end`.mapWith(apiTokens.lastUsedAt),
       revokedAt: apiTokens.revokedAt,
     })
     .from(apiTokens)
-    .where(and(eq(apiTokens.userId, userId), sql`${apiTokens.kind} in ('mcp','eval','oauth_access')`))
+    .where(and(eq(apiTokens.userId, userId), sql`${apiTokens.kind} in ('mcp','eval','oauth_refresh')`))
     .orderBy(sql`${apiTokens.createdAt} desc`);
 }

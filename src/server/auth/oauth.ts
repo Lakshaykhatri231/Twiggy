@@ -50,7 +50,7 @@ export async function registerClient(body: Record<string, unknown>) {
   if (bad) throw new OAuthError("invalid_redirect_uri", `Redirect URI not allowed: ${bad.slice(0, 100)}`);
   const authMethod = (body.token_endpoint_auth_method as string) ?? "none";
   if (authMethod !== "none") throw new OAuthError("invalid_client_metadata", "Only public clients (token_endpoint_auth_method=none) with PKCE are supported.");
-  const clientName = typeof body.client_name === "string" ? body.client_name.replace(/[<>]/g, "").slice(0, 80) : "MCP client";
+  const clientName = typeof body.client_name === "string" ? body.client_name.replace(/[<>\p{C}]/gu, "").replace(/\s+/g, " ").trim().slice(0, 80) || "MCP client" : "MCP client";
   const clientId = `twc_${randomBytes(16).toString("base64url")}`;
   await db.insert(oauthClients).values({ clientId, clientName, redirectUris: uris, metadata: { client_uri: typeof body.client_uri === "string" ? body.client_uri.slice(0, 200) : undefined } });
   return {

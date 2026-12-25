@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/client";
-import { profiles, users } from "../db/schema";
+import { groupMembers, profiles, users } from "../db/schema";
 import { DIETS, normalizeAllergens, normalizeDiet, type Allergen, type Diet } from "../domain/allergens";
 import { CITIES, localityFor, normalizeCity, type City } from "../domain/cities";
 import { TwiggyError } from "../domain/errors";
@@ -23,7 +23,7 @@ export interface ProfileInput {
 export function parseProfileInput(body: unknown, opts: { requireAll?: boolean } = {}): ProfileInput {
   const schema = z.object({
     diet: z.string().min(1).max(40),
-    allergens: z.union([z.array(z.string().max(40)).max(20), z.string().max(400)]).optional(),
+    allergens: z.union([z.array(z.string().max(40)).max(20), z.string().max(400)]).optional().nullable(),
     city: z.string().min(1).max(60),
     locality: z.string().max(80).optional(),
     address: z.string().max(200).optional(),
@@ -56,8 +56,8 @@ export function parseProfileInput(body: unknown, opts: { requireAll?: boolean } 
   }
   const budgetRaw = p.budget ?? p.default_budget;
   const budget = budgetRaw == null || budgetRaw === "" ? 500 : Number(budgetRaw);
-  if (!Number.isFinite(budget) || budget < 50 || budget > 100000) {
-    throw new TwiggyError("VALIDATION_ERROR", "budget must be a number of rupees between 50 and 100000.");
+  if (!Number.isFinite(budget) || budget < 1 || budget > 100000) {
+    throw new TwiggyError("VALIDATION_ERROR", "budget must be a number of rupees between 1 and 100000.");
   }
   void opts;
   return {
@@ -91,15 +91,19 @@ function profileRow(userId: string, p: ProfileInput) {
 export async function createUser(input: { email: string; password?: string; name: string; isEval?: boolean; profile: ProfileInput }) {
   const email = input.email.trim().toLowerCase();
   const passwordHash = input.password ? await hashPassword(input.password) : null;
+  const taken = () => new TwiggyError("CONFLICT", "An account with this email already exists.");
   return db.transaction(async (tx) => {
     const existing = await tx.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
-    if (existing.length) throw new TwiggyError("CONFLICT", "An account with this email already exists.");
+    if (existing.length) throw taken();
     const [u] = await tx
       .insert(users)
       .values({ email, passwordHash, name: cleanUserText(input.name, 60) || "Twiggy user", isEval: input.isEval ?? false })
       .returning();
     await tx.insert(profiles).values(profileRow(u.id, input.profile));
     return u;
+  }).catch((e) => {
+    // two sign-ups with one email at the same moment
+    throw (e?.cause?.code ?? e?.code) === "23505" ? taken() : e;
   });
 }
 
@@ -110,7 +114,11 @@ export async function createEvalUser(profile: ProfileInput) {
 
 export async function updateProfile(userId: string, p: ProfileInput) {
   const row = profileRow(userId, p);
-  await db.update(profiles).set(row).where(eq(profiles.userId, userId));
+  await db.transaction(async (tx) => {
+    await tx.update(profiles).set(row).where(eq(profiles.userId, userId));
+    // Someone who named a new allergy after joining a friend's group order must be protected there too
+    await tx.update(groupMembers).set({ diet: row.diet, allergens: row.allergens }).where(eq(groupMembers.userId, userId));
+  });
 }
 
 export async function findUserByEmail(email: string) {

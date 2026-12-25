@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { consumeStream, createUIMessageStream, createUIMessageStreamResponse, toUIMessageStream, type UIMessage } from "ai";
 import { z } from "zod";
 import { LANGUAGES } from "@/lib/language";
@@ -6,7 +6,7 @@ import { rateLimit } from "@/server/auth/rate-limit";
 import { limitSpend } from "@/server/auth/spend";
 import { requireSession } from "@/server/auth/session";
 import { verifyToken } from "@/server/auth/tokens";
-import { costUsd, loadConversation, modelId, runGenieTurn, textOf } from "@/server/agent/genie";
+import { costUsd, loadConversation, modelId, rememberRules, runGenieTurn, textOf } from "@/server/agent/genie";
 import { db } from "@/server/db/client";
 import { conversations } from "@/server/db/schema";
 import { isTwiggyError, TwiggyError } from "@/server/domain/errors";
@@ -21,6 +21,25 @@ const Body = z.object({
   bill: z.string().max(80).optional(),
   message: z.object({ id: z.string().max(100), role: z.literal("user"), parts: z.array(z.any()).max(10) }).passthrough(),
 });
+
+/** Longer than a turn may run, so one that died doesn't block the chat for good. */
+const TURN_MS = 125_000;
+
+/** Wait for the turn that is running in this chat, then mark ours, in one statement so that only one can. */
+async function takeTurn(chatId: string) {
+  for (let waited = 0; ; waited += 500) {
+    const now = new Date();
+    const since = sql`(${conversations.state}->>'pendingSince')`;
+    const [mine] = await db
+      .update(conversations)
+      .set({ updatedAt: now, state: sql`${conversations.state} || jsonb_build_object('pendingSince', ${now.toISOString()}::text)` })
+      .where(and(eq(conversations.id, chatId), sql`(${since} is null or ${since} < ${new Date(now.getTime() - TURN_MS).toISOString()})`))
+      .returning({ id: conversations.id });
+    if (mine) return;
+    if (waited >= 45_000) throw new TwiggyError("CONFLICT", "Genie is still answering your last message in this chat. Try again in a moment.");
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
 
 function publicError(e: unknown) {
   console.error("[chat]", e);
@@ -49,17 +68,22 @@ export async function POST(req: Request) {
       ({ userId, token } = await requireSession());
     }
     await rateLimit(`chat:${userId}`, 30, 60);
-    await limitSpend(req, "chat");
     const parsed = Body.safeParse(await readJson(req));
     if (!parsed.success) throw new TwiggyError("VALIDATION_ERROR", "Invalid chat message.");
     // Keep only the text: a file part could make the model SDK fetch any URL from this server, and a tool part is a forged result
     const parts = parsed.data.message.parts.filter((p) => p?.type === "text" && typeof p.text === "string").map((p) => ({ type: "text" as const, text: p.text as string }));
+    if (!parts.some((p) => p.text.trim())) throw new TwiggyError("VALIDATION_ERROR", "Type a message first.");
+    if (parts.reduce((n, p) => n + p.text.length, 0) > 2000) throw new TwiggyError("VALIDATION_ERROR", "Message too long.");
+    await limitSpend(req, "chat"); // after the checks: junk that costs nothing must not use up everyone's day
     const message: UIMessage = { id: parsed.data.message.id, role: "user", parts };
     const baseUrl = process.env.MCP_SELF_URL?.replace(/\/$/, "") ?? appUrl(req);
 
     // Load first so the UI stream knows the history: then the saved assistant message
     // contains every part (text, tool calls, cart/preview/order cards), not just text.
-    const convo = await loadConversation(userId, parsed.data.id);
+    // One message at a time in a chat: the second of two would not know an allergy named in the first, and would erase it.
+    const { id: chatId } = await loadConversation(userId, parsed.data.id);
+    await takeTurn(chatId);
+    const convo = await loadConversation(userId, chatId);
     const original = [...((convo.messages as UIMessage[]) ?? []), message].slice(-40);
     // Saved before the answer: someone who leaves the page meanwhile finds their message, and then the answer, on return
     await db
@@ -103,7 +127,7 @@ export async function POST(req: Request) {
       onEnd: async ({ messages }) => {
         // never let persistence failures tear down the response stream
         if (finalize) await finalize(messages).catch((e) => console.error("[chat] persist failed", e));
-        else await db.update(conversations).set({ state: convo.state }).where(eq(conversations.id, convo.id)).catch(() => {});
+        else await rememberRules(convo.state, message).then((state) => db.update(conversations).set({ state: state as unknown as Record<string, unknown> }).where(eq(conversations.id, convo.id))).catch(() => {});
       },
     });
     // consumeStream: the turn runs to its end, and is saved, even if the browser leaves

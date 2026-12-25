@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { exchangeCode, issueCode, OAuthError, refreshTokens, registerClient, validRedirectUri, validateAuthorize } from "@/server/auth/oauth";
-import { revokeToken, verifyToken } from "@/server/auth/tokens";
+import { listTokens, revokeToken, verifyToken } from "@/server/auth/tokens";
+import { createUser, parseProfileInput } from "@/server/auth/users";
 import { makeUser } from "../helpers";
 
 const pkce = () => {
@@ -64,6 +65,11 @@ describe("OAuth 2.1 (DCR + PKCE)", () => {
     // a refresh token is not an access token
     expect(await verifyToken(next.refresh_token, ["mcp", "eval", "oauth_access", "session"])).toBeNull();
 
+    // Settings shows the app once, for as long as it can come back, not only for the hour its access token lasts
+    const shown = (await listTokens(userId)).filter((t) => !t.revokedAt);
+    expect(shown).toHaveLength(1);
+    expect(shown[0].expiresAt!.getTime() - Date.now()).toBeGreaterThan(24 * 3600_000);
+
     // disconnecting the app from Settings kills its refresh token too
     const live = await verifyToken(next.access_token, ["oauth_access"]);
     expect(await revokeToken(userId, live!.tokenId)).toBe(true);
@@ -88,4 +94,12 @@ describe("OAuth 2.1 (DCR + PKCE)", () => {
     const code = new URL(await issueCode(userId, { client_id: a.client_id, code_challenge: challenge }, "https://a.example/cb")).searchParams.get("code")!;
     expect(await oauthError(exchangeCode(new URLSearchParams({ code, code_verifier: verifier, client_id: b.client_id })))).toBe("invalid_grant");
   });
+});
+
+it("two sign-ups with one email at the same moment: one account, and a clear answer for the other", async () => {
+  const profile = parseProfileInput({ diet: "veg", allergens: [], city: "Pune" });
+  const email = `twice-${randomBytes(6).toString("hex")}@example.com`;
+  const r = await Promise.allSettled(Array.from({ length: 6 }, () => createUser({ email, name: "Twice", profile })));
+  expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+  for (const x of r) if (x.status === "rejected") expect(x.reason.code).toBe("CONFLICT");
 });

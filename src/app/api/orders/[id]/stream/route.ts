@@ -3,6 +3,7 @@
  * pushes a `status` event whenever the order changes; closes after DELIVERED/CANCELLED.
  */
 import { requireSession } from "@/server/auth/session";
+import { verifyToken } from "@/server/auth/tokens";
 import { trackOrder } from "@/server/domain/orders";
 import { errorResponse } from "@/server/http/respond";
 
@@ -10,7 +11,7 @@ export const maxDuration = 300;
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const { userId } = await requireSession();
+    const { userId, token } = await requireSession();
     const { id } = await params;
     const first = await trackOrder({ userId }, { order_id: id }); // 404s early for other users' orders
     const enc = new TextEncoder();
@@ -37,7 +38,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         const started = Date.now();
         timer = setInterval(async () => {
           try {
-            if (req.signal.aborted || Date.now() - started > 280_000) {
+            // logging out ends it too
+            if (req.signal.aborted || Date.now() - started > 280_000 || !(await verifyToken(token, ["session"]))) {
               clearInterval(timer);
               controller.close();
               return;

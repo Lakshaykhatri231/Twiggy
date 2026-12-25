@@ -92,7 +92,7 @@ export function Tokens({ initial, mcpUrl }: { initial: Tok[]; mcpUrl: string }) 
           {active.map((t) => (
             <li key={t.id} className="flex items-center gap-3 py-3 text-sm">
               <div className="flex-1">
-                <p className="font-medium">{t.label ?? (t.kind === "oauth_access" ? "Connected app" : "Access token")}</p>
+                <p className="font-medium">{t.label ?? (t.kind === "oauth_refresh" ? "Connected app" : "Access token")}</p>
                 <p className="text-ink-soft text-xs">
                   {t.prefix}… · created {fmt(t.createdAt)} · last used {fmt(t.lastUsedAt)} · expires {fmt(t.expiresAt)}
                 </p>

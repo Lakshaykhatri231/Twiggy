@@ -35,7 +35,9 @@ export default async function AuthorizePage({ searchParams }: PageProps<"/oauth/
   const profile = await getProfile(s.userId);
   const host = (() => {
     try {
-      return new URL(v.redirectUri).host || v.redirectUri.split(":")[0];
+      const u = new URL(v.redirectUri);
+      // "evilapp://claude.ai/cb" opens an app called evilapp, not claude.ai
+      return /^https?:$/.test(u.protocol) ? u.host : `the app that opens ${u.protocol}// links`;
     } catch {
       return v.redirectUri;
     }

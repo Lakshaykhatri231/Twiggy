@@ -17,7 +17,7 @@ export async function readJson(req: Request): Promise<unknown> {
   if (text.length > 20_000) throw new TwiggyError("VALIDATION_ERROR", "Request body too large.");
   if (!text.trim()) return {};
   try {
-    return JSON.parse(text);
+    return JSON.parse(text) ?? {};
   } catch {
     throw new TwiggyError("VALIDATION_ERROR", "Body must be valid JSON.");
   }

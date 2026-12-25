@@ -17,9 +17,9 @@ const Body = z.object({ text: z.string().trim().min(1).max(4000), lang: z.enum(L
 
 export const POST = withUser(async ({ userId, req }) => {
   await rateLimit(`tts:${userId}`, 20, 60);
-  await limitSpend(req, "voice");
   const parsed = Body.safeParse(await readJson(req));
   if (!parsed.success) throw new TwiggyError("VALIDATION_ERROR", "Nothing to say.");
+  await limitSpend(req, "voice"); // after the check: junk must not use up everyone's day
   const script = await writeScript(parsed.data.text, parsed.data.lang);
   const audio = await synthesize(script, req.signal);
   if (!audio) return json({ say: stripTags(script.text) });

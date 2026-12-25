@@ -13,12 +13,20 @@ const CORS = {
   "Access-Control-Allow-Headers": "Content-Type",
 };
 
+/** The brief's own example sends "city": "". A script that copies it, or sends 0 for "no budget", should still get a token. */
+function withDefaults(body: unknown): unknown {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return body;
+  const b = body as Record<string, unknown>;
+  const blank = (v: unknown) => v == null || (typeof v === "string" && !v.trim());
+  return { ...b, city: blank(b.city) ? "Bengaluru" : b.city, budget: blank(b.budget) || Number(b.budget) === 0 ? undefined : b.budget };
+}
+
 const SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000;
 
 export async function POST(req: Request) {
   try {
     await rateLimit(`eval:${clientIp(req)}`, Number(process.env.EVAL_TOKEN_RATE_LIMIT ?? 60), 60);
-    const profile = parseProfileInput(await readJson(req));
+    const profile = parseProfileInput(withDefaults(await readJson(req)));
     const user = await createEvalUser(profile);
     const token = await createToken(user.id, "eval", { label: "eval token", ttlMs: SEVEN_DAYS, scopes: ["mcp"] });
     return json(
