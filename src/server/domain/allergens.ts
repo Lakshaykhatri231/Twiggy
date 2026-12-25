@@ -1,7 +1,7 @@
 /**
  * Allergen + diet vocabulary normalisation.
  *
- * The dataset tracks exactly 7 allergens. Users (and judges) will say things like
+ * The dataset tracks exactly 7 allergens. Users will say things like
  * "peanuts", "PEANUT", "nuts", "milk", "prawns", "moongphali" or allergens the data
  * does not track at all ("fish", "sesame"). Everything funnels through here so the
  * guardrails only ever compare canonical tokens.

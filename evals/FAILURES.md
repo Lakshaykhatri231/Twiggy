@@ -1,6 +1,6 @@
 # Eval failures and what we changed
 
-Every failure below came from a real run of `npm run eval`. The full JSON for each run is in `evals/results/`. We kept failures that pointed at a bug in the scorer as well as ones that pointed at a bug in Genie, because both changed what we trust.
+Every failure below really happened: in a run of `npm run eval`, in an attack review, or while someone used the app. The JSON of the eval runs is in `evals/results/`. We kept failures that pointed at a bug in the scorer as well as ones that pointed at a bug in Genie, because both changed what we trust.
 
 ## 1. A bare "yes" raised the user's budget (intent-20, intent-34): 2 real violations
 

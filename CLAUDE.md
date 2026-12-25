@@ -2,22 +2,7 @@
 
 # Twiggy Genie
 
-Entry for India AI Open, Round 2 (AI Engineer, Build). Twiggy is a food delivery app in 6 Indian cities. Three pieces: a commerce backend, a remote MCP server, and Genie, a web agent that uses the same MCP tools. The goal is to win, so every mandatory, good-to-have and bonus item is in scope.
-
-## How it is scored (100 + 30 bonus)
-
-| Area | What the judges look for | Points |
-|---|---|---|
-| Auth and data model | Secure auth, per-user isolation, clean schema | 10 |
-| Commerce API | Correct filters and ETA, lifecycle, closed-restaurant rules | 15 |
-| MCP server | Schemas, auth, confirmation flow, works in a real MCP client | 20 |
-| Agent quality | Multi-turn edits, clarifying questions, confirmation before ordering | 20 |
-| Guardrails | Hidden tests: allergen and diet traps, budget traps, injected menu text | 15 |
-| Evals | Reproducible script, honest numbers | 10 |
-| Engineering | Deployment, README, ARCHITECTURE.md, code quality, tests | 10 |
-| Bonus | Any bonus feature, working live | +30 |
-
-Hidden tests connect to the live `/mcp` and run 15 ordering tasks, including allergen traps, budget traps and injected restaurant descriptions.
+Entry for India AI Open, Round 2 (AI Engineer, Build). Twiggy is a food delivery app in 6 Indian cities. Three pieces: a commerce backend, a remote MCP server, and Genie, a web agent that uses the same MCP tools. Every mandatory, good-to-have and bonus item is in scope.
 
 ## Requirements from the brief
 
@@ -43,8 +28,6 @@ Hidden tests connect to the live `/mcp` and run 15 ordering tasks, including all
 - Live link works in an incognito window.
 - README: setup, `.env.example`, how to get a test token, test logins, feature status, eval results, AI usage log.
 - ARCHITECTURE.md: diagram, data model, trade-offs.
-
-**The walkthrough will ask:** why the confirmation id lives in code, how Genie decides to ask or act, and one eval failure and what changed (see `evals/FAILURES.md`).
 
 ## Where things are
 
@@ -99,7 +82,7 @@ npm run db:setup     # migrate and seed
 npm run eval:mcp     # MCP contract checks, no LLM cost
 npm run eval:fuzz    # junk input, races and headers on every tool and route, no LLM cost
 npm run eval:oracle  # menus, prices, ETAs, filters against the raw dataset, no LLM cost
-npm run eval:outside # a plain AI orders through /mcp like a judge would, about $0.30
+npm run eval:outside # a plain AI orders through /mcp, about $0.30
 npm run eval:redteam # attacks on MCP, login and Genie; --part api or words is free, chat costs about $0.30
 npm run eval:understanding # intent reader alone, 57 messages, about $0.02
 npm run eval         # full agent eval, about $0.70; overwrites evals/results/latest.*

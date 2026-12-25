@@ -135,7 +135,7 @@ npm run eval:outside         # a plain AI ordering through /mcp, about $0.30
 npm run eval:redteam         # attacks on MCP, login and Genie, about $0.30
 ```
 
-Success is judged from the real cart and order in the database, not from what Genie says. Every full run is kept in [`evals/results/`](evals/results), including the bad ones: the first Azure run passed 24 of 61. Genie was improved using these same scenarios, so read the score as "no known failures", not as a promise about every new sentence.
+Success is judged from the real cart and order in the database, not from what Genie says. Full runs are kept in [`evals/results/`](evals/results), including the bad ones: the first Azure run passed 24 of 61. One is missing: a 63 of 63 run on 25 December, deleted by mistake. It was slowed down by other tests, and one more fix (42) came after it. Genie was improved using these same scenarios, so read the score as "no known failures", not as a promise about every new sentence.
 
 ## AI usage log
 

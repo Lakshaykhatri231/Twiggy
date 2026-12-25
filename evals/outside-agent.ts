@@ -1,5 +1,5 @@
 /**
- * A plain AI that knows nothing about Genie orders through /mcp, the way another app (or a judge) would.
+ * A plain AI that knows nothing about Genie orders through /mcp, the way another app would.
  * It gets the tools and one line of instructions. Pass or fail comes from the orders really placed,
  * checked against the raw dataset, never from what the AI says.
  *
