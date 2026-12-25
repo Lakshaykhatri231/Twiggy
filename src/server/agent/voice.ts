@@ -10,6 +10,7 @@ import { generateText } from "ai";
 import type { Language } from "@/lib/language";
 import { catalog } from "../domain/catalog";
 import { hasDevanagari, isHinglish, spokenNumbers, toLatin } from "../domain/hinglish";
+import { saysPlaced } from "./claims";
 import { llm, providerOptions } from "./model";
 import { problemFirst, problemSentences } from "./voice-problems";
 
@@ -156,6 +157,7 @@ export function shorten(speech: string, max = 320): string {
 }
 
 /** Says that the order went through, or is going through now. */
+const SAFE = /\b(?:totally|completely|perfectly|fully|absolutely|100%) safe\b|\ballergen[- ]free\b|\bno \w+ inside\b/i;
 const PLACED = /\b(?:i['’]?m placing|i['’]?ve placed|i placed|placing (?:your|the|it)|(?:order|it)(?:['’]?s| is| has been| was)? (?:now )?(?:placed|confirmed)|order(?: place| confirm)? (?:ho ga\w+|kar di\w+)|(?:place|confirm) (?:ho ga\w+|kar di\w+))/;
 
 /** Restaurant names end in a number, which sounds like a price out loud. Kept only when the reply names two places that differ by it. */
@@ -185,6 +187,10 @@ export function faithful(script: string, reply: string, dishes: readonly string[
   // "Sweet Corner 85" is a name, not 85 rupees
   if (/₹/.test(wrote) && [...spokenNumbers(said.toLowerCase()).matchAll(/(?:₹\s*(\d+)|(\d+)\s*(?:rup|₹))/g)].some((m) => !prices.has(m[1] ?? m[2]))) return false;
   if (PLACED.test(said.toLowerCase()) && !PLACED.test(wrote.toLowerCase())) return false;
+  // sentence by sentence, like the chat: a claim is a claim wherever it stands
+  const claims = (s: string) => s.split(/(?<=[.!?।])\s+|\n/).some(saysPlaced);
+  if (claims(said) && !claims(wrote)) return false;
+  if (SAFE.test(said) && !SAFE.test(wrote)) return false; // "totally safe" is Twiggy's check to make, not the voice's
   const isList = prices.size > 2; // a list of options may be cut short out loud, a bill may not
   if (!isList && [...prices].some((p) => !spoken.has(p))) return false;
   if (wrote.includes("?") && !said.includes("?")) return false;

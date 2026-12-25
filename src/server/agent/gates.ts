@@ -39,11 +39,14 @@ export function clearCartGate(state: GenieState, isGroupCart: boolean, saysYes: 
 
 const DROP_WORDS = /\b(remove|delete|clear|empty|drop|cancel|forget|discard|replace|swap|switch|change|instead|hata\w*|nikal\w*|badal\w*|ki jagah|chhod\w*|chod\w*)\b/;
 
+/** "don't change my cart" asks for the opposite */
+const KEEP_WORDS = /\b(?:don't|dont|do not|never|without|nothing to)\s+(?:\w+\s+)?(?:remov|delet|clear|empty|drop|cancel|forget|discard|replac|swap|switch|chang)\w*|\b(?:hata\w*|badal\w*)\s+(?:mat|nahi|nahin)\b|\b(?:mat|nahi|nahin)\s+(?:hata\w*|badal\w*)|\bnever mind the change\b/g;
+
 /** Food the user chose is dropped only when their own words ask for it, or after they were asked in an earlier turn. */
 export function mayDropCart(state: GenieState, userText: string, lastText = ""): boolean {
   // Genie's last message asked it: "Shall I clear your cart and add the dosa?"
   const asked = /\b(replace|clear|drop|remove|switch)\b[^?]{0,250}\?/i.test(lastText);
-  return asked || DROP_WORDS.test(plainText(userText).toLowerCase()) || (state.replaceAskedTurn != null && state.replaceAskedTurn < state.turn);
+  return asked || DROP_WORDS.test(plainText(userText).toLowerCase().replace(/[’]/g, "'").replace(KEEP_WORDS, " ")) || (state.replaceAskedTurn != null && state.replaceAskedTurn === state.turn - 1);
 }
 
 const MORE_WORDS = /\d|\b(add|more|another|again|extra|also|double|twice|same|repeat|one|two|three|four|five|six|aur|ek|do|teen|char|chaar|paanch|phir|dobara)\b/;

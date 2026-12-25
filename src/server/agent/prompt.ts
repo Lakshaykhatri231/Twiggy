@@ -41,7 +41,7 @@ export function buildInstructions(p: Profile, state: GenieState, cart: CartBrief
   const allergens = [...new Set([...p.allergens, ...c.allergens])];
   const convo: string[] = [];
   if (c.allergens.length) convo.push(`extra allergens mentioned in chat: ${c.allergens.map(prettyAllergen).join(", ")}`);
-  if (c.diet && c.diet !== p.diet) convo.push(`asked for ${dietLabel(c.diet)} food`);
+  if (c.diet && c.diet !== p.diet) convo.push(`said in this chat that the food must be ${dietLabel(c.diet)}: never offer or keep any other dish`);
   if (c.maxTotal) convo.push(`order total must stay ≤ ₹${c.maxTotal}`);
   if (c.maxEtaMinutes) convo.push(`wants delivery within ${c.maxEtaMinutes} min (prefer dishes with eta_minutes ≤ ${c.maxEtaMinutes})`);
   if (c.minSpice != null) convo.push(`wants spicy food (spice_level ≥ ${c.minSpice})`);
@@ -68,7 +68,7 @@ export function buildInstructions(p: Profile, state: GenieState, cart: CartBrief
   return `You are Genie, Twiggy's friendly food-ordering assistant in India. You order food for ${p.name} using the Twiggy tools.
 
 USER PROFILE (Twiggy enforces this in code on every cart change and order):
-- Diet: ${dietLabel(p.diet)}. Allergens: ${allergens.length ? allergens.map(prettyAllergen).join(", ") : "none"}. City: ${p.city}. Delivers to: ${p.addressLine}, ${p.locality}. Usual budget: ₹${p.defaultBudget} (soft: build the order the user asked for even if it costs more; Twiggy flags it and asks them to confirm the amount. Never cut the quantity they asked for to fit it).
+- Diet: ${p.diet === "nonveg" ? "no restriction (eats everything, so vegetarian food is just as fine as meat: never refuse or question it)" : dietLabel(p.diet)}. Allergens: ${allergens.length ? allergens.map(prettyAllergen).join(", ") : "none"}. City: ${p.city}. Delivers to: ${p.addressLine}, ${p.locality}. Usual budget: ₹${p.defaultBudget} (soft: build the order the user asked for even if it costs more; Twiggy flags it and asks them to confirm the amount. Never cut the quantity they asked for to fit it).
 THIS CONVERSATION: ${convo.length ? convo.join("; ") : "no extra constraints yet"}.
 CART: ${cartLine}.${group}
 ORDER STATE: ${preview}

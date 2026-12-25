@@ -14,12 +14,12 @@ import { db } from "../db/client";
 import { agentTraces, conversations, orders } from "../db/schema";
 import { viewCart } from "../domain/cart";
 import { catalog } from "../domain/catalog";
-import { hasDevanagari, isHinglish, toLatin } from "../domain/hinglish";
+import { hasDevanagari, isHinglish, spokenNumbers, toLatin } from "../domain/hinglish";
 import { menuWords } from "../domain/search";
 import { getUsual } from "../domain/memory";
 import { getProfile } from "../domain/profile";
 import { TwiggyError } from "../domain/errors";
-import { namedAllergens, readAllergies } from "./allergy";
+import { mentionsDiet, namedAllergens, readAllergies } from "./allergy";
 import { readIntent, type IntentReading } from "./intent";
 import { readSearch, similarForGenie } from "./similar";
 import { extractTurnConstraints, isPlainYes, namesMeal, needsClarification, type Reply } from "./constraints";
@@ -76,7 +76,8 @@ export async function loadConversation(userId: string, id?: string | null) {
       .limit(1);
     if (c) return c;
   }
-  const [c] = await db.insert(conversations).values({ userId, ...(id && /^[0-9a-f-]{36}$/i.test(id) ? { id } : {}) }).returning();
+  const [c] = await db.insert(conversations).values({ userId, ...(id && /^[0-9a-f-]{36}$/i.test(id) ? { id } : {}) }).onConflictDoNothing().returning();
+  if (!c) throw new TwiggyError("NOT_FOUND", "Conversation not found."); // someone else's
   return c;
 }
 
@@ -95,6 +96,19 @@ export function textOf(m: UIMessage): string {
 export function answered(history: UIMessage[]): UIMessage[] {
   const hasContent = (m?: UIMessage) => m?.role === "assistant" && m.parts.some((p) => (p.type === "text" && p.text.trim()) || p.type.startsWith("tool-") || p.type === "dynamic-tool");
   return history.filter((m, i) => (m.role === "user" ? hasContent(history[i + 1]) : hasContent(m)));
+}
+
+/** Every amount the user has written in this chat. */
+function amountsIn(messages: UIMessage[]): Set<number> {
+  const words = messages.filter((m) => m.role === "user").map((m) => spokenNumbers(toLatin(textOf(m)).toLowerCase().replace(/(\d),(?=\d{2,3}\b)/g, "$1")));
+  return new Set(words.flatMap((w) => w.match(/\d+/g) ?? []).map(Number));
+}
+
+/** An allergy or diet in a message that got no answer (say, a network error) still counts afterwards. */
+export async function rememberRules(raw: unknown, message: UIMessage): Promise<GenieState> {
+  const snap = await catalog();
+  const { allergens, diet } = extractTurnConstraints(textOf(message), [...new Set([...snap.dishById.values()].map((d) => d.name.split(" (")[0]))]);
+  return mergeTurn(parseState(raw), { allergens, diet });
 }
 
 const MAX_STEPS = 10;
@@ -133,7 +147,7 @@ function addSide(stats: TurnStats, input: number, output: number) {
   stats.sideTokens.output += output;
 }
 
-function wrapTools(userId: string, raw: ToolSet, getState: () => GenieState, setState: (s: GenieState) => void, latestReply: Reply, clearing: { isGroupCart: boolean; saysYes: boolean; mayDrop: boolean; /** already in the cart, and this message doesn't ask for more of it */ had: Map<string, { name: string; quantity: number }> }, mealNamed: boolean, seenDishes: Set<string>, emit: Emit, stats: TurnStats): ToolSet {
+function wrapTools(userId: string, raw: ToolSet, getState: () => GenieState, setState: (s: GenieState) => void, latestReply: Reply, clearing: { isGroupCart: boolean; saysYes: boolean; mayDrop: boolean; /** already in the cart, and this message doesn't ask for more of it */ had: Map<string, { name: string; quantity: number }> }, mealNamed: boolean, amountsSaid: Set<number>, seenDishes: Set<string>, emit: Emit, stats: TurnStats): ToolSet {
   const out: ToolSet = {};
   for (const [name, t] of Object.entries(raw)) {
     const exec = t.execute;
@@ -147,17 +161,19 @@ function wrapTools(userId: string, raw: ToolSet, getState: () => GenieState, set
         const args = { ...((input ?? {}) as Record<string, unknown>) };
 
         // Inject conversation constraints (Twiggy re-validates them; they can only tighten).
-        if (["search_restaurants", "get_menu", "get_usual", "add_to_cart", "preview_order"].includes(name) && c.allergens.length) {
+        if (["search_restaurants", "get_menu", "get_usual", "get_suggestions", "add_to_cart", "preview_order"].includes(name) && c.allergens.length) {
           const given = Array.isArray(args.exclude_allergens) ? (args.exclude_allergens as string[]) : [];
           args.exclude_allergens = [...new Set([...given, ...c.allergens])];
         }
-        if (["get_usual", "add_to_cart", "preview_order"].includes(name) && c.diet && c.diet !== "nonveg") args.stricter_diet = c.diet;
+        if (["search_restaurants", "get_menu", "get_usual", "get_suggestions", "add_to_cart", "preview_order"].includes(name) && c.diet && c.diet !== "nonveg") args.stricter_diet = c.diet;
         if (["add_to_cart", "preview_order"].includes(name)) {
           // The hard cap is only what the user stated in this chat (tracked in code from their own words).
           // The model can't invent one, e.g. from the profile's usual budget, which is soft: going over it
           // is allowed and Twiggy asks the user to confirm that amount.
+          // An amount the user did write ("300 is absolutely all I have") stays when only the model understood it.
+          args.user_raised_limit = true; // ours comes from the user's own words, so a higher one is theirs
           if (c.maxTotal != null) args.budget_limit = c.maxTotal;
-          else args.budget_limit = NO_LIMIT; // said out loud, or the cart would keep a limit the user has since dropped
+          else if (!amountsSaid.has(Number(args.budget_limit))) args.budget_limit = NO_LIMIT; // said out loud, or the cart would keep a limit the user has since dropped
         }
         // "my usual" with the meal filled in from the clock would stop at "no usual snack" instead of the overall usual
         if (name === "get_usual" && !mealNamed && args.meal !== "any") delete args.meal;
@@ -215,6 +231,11 @@ function wrapTools(userId: string, raw: ToolSet, getState: () => GenieState, set
 
         const code = errorCode(result);
         if (!code && (name === "clear_cart" || name === "remove_from_cart" || args.replace_cart || args.mode === "set")) clearing.had.clear();
+        // The model sometimes adds the same dish twice in one turn: "2 Kadai Paneer" became four
+        else if (!code && name === "add_to_cart") {
+          const item = (result.structuredContent?.items as { dish_id: string; name: string; quantity: number }[] | undefined)?.find((i) => i.dish_id === args.dish_id);
+          if (item) clearing.had.set(item.dish_id, item);
+        }
         if (code === "CART_RESTAURANT_CONFLICT") setState({ ...getState(), replaceAskedTurn: getState().turn });
         else if (args.replace_cart && !code) setState({ ...getState(), replaceAskedTurn: undefined }); // the next swap is asked about again
         if (!result.isError) for (const id of dishIdsIn(result)) seenDishes.add(id);
@@ -300,15 +321,16 @@ export async function runGenieTurn(input: TurnInput) {
     db.select({ n: sql<number>`count(*)::int` }).from(orders).where(eq(orders.userId, input.userId)),
   ]);
   const dishNames = [...new Set([...snap.dishById.values()].map((d) => d.name.split(" (")[0]))];
-  const said = extractTurnConstraints(userText, dishNames);
+  const said = extractTurnConstraints(userText, dishNames, snap.restaurants.map((r) => r.name));
   const covered = new Set([...profile.allergens, ...state.constraints.allergens, ...said.allergens]);
+  const eatsMeat = ![profile.diet, state.constraints.diet, said.diet].some((d) => d === "veg" || d === "jain");
   const [{ reply: billReply, ...replyUsage }, wanted, allergy] = await Promise.all([
     reading,
     wanting,
-    readAllergies(userText, namedAllergens(userText, dishNames).filter((a) => !covered.has(a))),
+    readAllergies(userText, namedAllergens(userText, dishNames).filter((a) => !covered.has(a)), eatsMeat && mentionsDiet(userText, dishNames)),
   ]);
   const before = { diet: profile.diet, allergens: [...profile.allergens, ...state.constraints.allergens], ...(state.constraints.diet ? { diet: stricterDiet(profile.diet, state.constraints.diet) } : {}) };
-  state = mergeTurn({ ...state, turn: state.turn + 1 }, { ...said, allergens: [...said.allergens, ...allergy.avoid] });
+  state = mergeTurn({ ...state, turn: state.turn + 1 }, { ...said, allergens: [...said.allergens, ...allergy.avoid], diet: allergy.noMeat ? "veg" : said.diet });
   // "Oh, I'm allergic to peanuts" after the bill: that bill was made without knowing it, so no yes can use it.
   // The next one is checked against the new rule.
   const newRule = state.lastPreview && billBroken(state, before) ? state.lastPreview : undefined;
@@ -359,7 +381,7 @@ export async function runGenieTurn(input: TurnInput) {
       clientName: "twiggy-genie",
     });
     const raw = (await mcp.tools()) as ToolSet;
-    tools = wrapTools(input.userId, raw, () => state, (s) => (state = s), reply, { isGroupCart: cart.is_group_cart, saysYes: clearing, mayDrop: mayDropCart(state, userText, lastText), had: new Map(cart.items.filter((i) => !asksForMore(userText, i.name)).map((i) => [i.dish_id, i])) }, namesMeal(userText), seenDishIds(messages, instructions), emit, stats);
+    tools = wrapTools(input.userId, raw, () => state, (s) => (state = s), reply, { isGroupCart: cart.is_group_cart, saysYes: clearing, mayDrop: mayDropCart(state, userText, lastText), had: new Map(cart.items.filter((i) => !asksForMore(userText, i.name)).map((i) => [i.dish_id, i])) }, namesMeal(userText), amountsIn([...history, input.message]), seenDishIds(messages, instructions), emit, stats);
   }
 
   // Unless the user asked for a change, this turn can't touch the cart, make a bill or order

@@ -8,7 +8,7 @@ import type { Language } from "@/lib/language";
 import { isHinglish, toLatin } from "../domain/hinglish";
 
 const PLACED =
-  /\bi(?:['’]?ve| have)? (?:just |now |successfully )*(?:placed|confirmed) (?:your|the|it|an?)\b|\border(?:['’]?s| is| has been| was)? (?:now |just |successfully |already )*(?:placed|confirmed)\b|\bit(?:['’]?s| is| has been| was) (?:now |just |successfully |already )*(?:placed|confirmed)\b|\b(?:order|place|confirm) (?:ho ga(?:ya|yi|ye)|kar di(?:ya|a))\b/;
+  /\bi(?:['’]?ve| have)? (?:just |now |successfully )*(?:placed|confirmed) (?:your|the|it|an?)\b|\border(?:['’]?s| is| has been| was)? (?:now |just |successfully |already )*(?:placed|confirmed)\b|\bit(?:['’]?s| is| has been| was) (?:now |just |successfully |already )*(?:placed|confirmed)\b|\border\b(?: [^\s,;:]+){0,8}? (?:is|was|has(?: (?:now|just|already|successfully))* been) (?:now |just |successfully |already )*(?:placed|confirmed)\b|\border(?: [^\s,;:]+){0,8}?(?:['’]s| is| hai)? (?:now )?on (?:its|the) way\b|\bi(?:['’]?ve| have) (?:just |now |successfully |already )*ordered\b|\bit(?:['’]s| is| has been) (?:now |just |successfully |already )*ordered\b|^\W*(?:done[,!.]* )?ordered\b|\b(?:order|place|ples|confirm) (?:ho (?:ga(?:ya|yi|ye)|chuk[aie])|(?:kar|laga|bhej|de) di(?:ya|a))\b/;
 /** "once the order is placed", "order place nahi hua", "after I have placed it" */
 const NOT_A_CLAIM = /\b(?:once|after|before|when|until|till|unless|if|not|never|no|nothing|yet|cannot|jab|agar|nahi|nahin|baad|pehle)\b|n['’]t\b/;
 
