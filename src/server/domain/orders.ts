@@ -10,12 +10,12 @@
 import { randomBytes } from "node:crypto";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, type Tx } from "../db/client";
-import { carts, orderEvents, orderPreviews, orders, type AddressSnapshot, type OrderItemSnapshot } from "../db/schema";
+import { carts, orderEvents, orderPreviews, orders, type AddressSnapshot, type CartLimits, type OrderItemSnapshot } from "../db/schema";
 import { acceptingOrders, catalog, freshRestaurant } from "./catalog";
-import { assertDelivers, cartHash, cartLines, getActiveCart, lockActiveCart, memberNames, withSaid, type CartLine } from "./cart";
+import { assertDelivers, cartHash, cartLines, getActiveCart, lockActiveCart, memberNames, rememberSaid, type CartLine } from "./cart";
 import { haversineKm, orderEtaMinutes, roundKm, travelMinutes } from "./eta";
 import { TwiggyError } from "./errors";
-import { allergenWarnings, amountNeedsReconfirmation, checkDish, dietAllows, dietLabel, hostRulesForFriend, tighten, HIGH_VALUE_THRESHOLD, type Constraints } from "./guardrails";
+import { allergenWarnings, amountNeedsReconfirmation, checkDish, dietAllows, dietLabel, hostRulesForFriend, stricterDiet, tighten, HIGH_VALUE_THRESHOLD, type Constraints } from "./guardrails";
 import { pricing } from "./pricing";
 import { getProfile, profileConstraints, type Profile } from "./profile";
 import { toDishLike, type Ctx } from "./search";
@@ -67,6 +67,15 @@ async function lineConstraints(owner: Profile, lines: CartLine[], extra?: Partia
   };
 }
 
+/** This call's rules together with what the user said earlier for the same order. */
+function withLimits(extra: Partial<Constraints> | undefined, said: CartLimits): Partial<Constraints> {
+  return {
+    ...extra,
+    allergens: [...new Set([...(extra?.allergens ?? []), ...(said.allergens ?? [])])],
+    diet: extra?.diet && said.diet ? stricterDiet(extra.diet, said.diet) : (extra?.diet ?? said.diet),
+  };
+}
+
 async function assertLinesSafe(owner: Profile, lines: CartLine[], extra?: Partial<Constraints>, q: Pick<Tx, "select"> = db) {
   const cFor = await lineConstraints(owner, lines, extra, q);
   const problems = lines.flatMap((l) => checkDish(toDishLike(l.dish), cFor(l)).violations.map((v) => ({ dish_id: l.dish.id, ...v })));
@@ -96,7 +105,7 @@ function snapshotItems(lines: CartLine[], names: Map<string, string> = new Map()
 
 // ───────────── preview_order ─────────────
 
-export async function previewOrder(ctx: Ctx, opts: { extra?: Partial<Constraints>; budget_limit?: number; remember?: boolean } = {}) {
+export async function previewOrder(ctx: Ctx, opts: { extra?: Partial<Constraints>; budget_limit?: number; user_raised_limit?: boolean; remember?: boolean } = {}) {
   const now = ctx.now ?? new Date();
   const profile = await getProfile(ctx.userId);
   const cart = await getActiveCart(ctx.userId);
@@ -113,16 +122,15 @@ export async function previewOrder(ctx: Ctx, opts: { extra?: Partial<Constraints
     throw new TwiggyError("RESTAURANT_CLOSED", status.reason!, { suggestions: ["Clear the cart and choose an open restaurant."] });
   }
   assertDelivers(profile, restaurant);
-  const said = opts.remember ? withSaid(cart, { budget_limit: opts.budget_limit, allergens: opts.extra?.allergens }) : {};
   // Kept even when this bill is refused, or the id of an older bill would still order the same food
-  if (opts.remember) await db.update(carts).set({ said }).where(eq(carts.id, cart.id));
-  await assertLinesSafe(profile, lines, said.allergens ? { ...opts.extra, allergens: said.allergens } : opts.extra);
+  const said: CartLimits = opts.remember ? await rememberSaid(ctx.userId, { budget_limit: opts.budget_limit, user_raised_limit: opts.user_raised_limit, allergens: opts.extra?.allergens, diet: opts.extra?.diet }) : {};
+  await assertLinesSafe(profile, lines, withLimits(opts.extra, said));
 
   const { subtotal, deliveryFee, total } = pricing(lines.reduce((s, l) => s + l.dish.price * l.quantity, 0));
   const limit = opts.budget_limit ?? opts.extra?.maxTotal ?? said.maxTotal;
   if (limit != null && total > limit) {
     throw new TwiggyError("BUDGET_EXCEEDED", `The total ₹${total} is above the user's limit of ₹${limit}.`, {
-      suggestions: ["Reduce quantities or swap to cheaper dishes, then preview again. If the user names a new amount, pass it as budget_limit."],
+      suggestions: ["Reduce quantities or swap to cheaper dishes, then preview again. Don't raise the limit yourself. Only if the user names a higher amount, pass it as budget_limit with user_raised_limit=true."],
       details: { total, budget_limit: limit },
     });
   }
@@ -262,10 +270,10 @@ export async function placeOrder(
         suggestions: ["Call preview_order again and show the user the updated summary with the new address."],
       });
     }
-    await assertLinesSafe(profile, lines, opts.remember && cart.said.allergens ? { ...opts.extra, allergens: cart.said.allergens } : opts.extra, tx);
+    await assertLinesSafe(profile, lines, opts.remember ? withLimits(opts.extra, cart.said) : opts.extra, tx);
     if (opts.remember && cart.said.maxTotal != null && preview.total > cart.said.maxTotal) {
       throw new TwiggyError("BUDGET_EXCEEDED", `The total ₹${preview.total} is above the limit of ₹${cart.said.maxTotal} the user gave for this cart.`, {
-        suggestions: ["Change the cart, or if the user names a new amount, pass it to preview_order as budget_limit."],
+        suggestions: ["Change the cart, or if the user names a higher amount, pass it to preview_order as budget_limit with user_raised_limit=true."],
       });
     }
 
@@ -436,6 +444,8 @@ export async function cancelOrder(ctx: Ctx, input: { order_id: string; reason?: 
     .where(and(eq(orders.id, order.id), eq(orders.userId, ctx.userId), sql`${orders.status} in ('PLACED','ACCEPTED')`))
     .returning();
   if (!updated) {
+    // someone pressed cancel twice, or the kitchen got there first
+    if ((await findOrder(ctx, input.order_id)).status === "CANCELLED") throw new TwiggyError("ALREADY_CANCELLED", `Order ${order.id} is already cancelled.`);
     throw new TwiggyError("CANCEL_NOT_ALLOWED", `Order ${order.id} moved to preparation and can no longer be cancelled.`);
   }
   await db.insert(orderEvents).values({ orderId: order.id, status: "CANCELLED", at: now }).onConflictDoNothing();

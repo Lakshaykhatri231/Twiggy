@@ -117,12 +117,13 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
           .optional()
           .describe("One of: South Indian, North Indian, Chinese, Biryani, Street Food, Healthy, Seafood, Desserts"),
         veg_only: z.boolean().optional(),
-        max_price: z.number().int().min(1).max(10000).optional().describe("Max price per dish in ₹"),
+        max_price: z.coerce.number().min(1).max(10000).optional().describe("Max price per dish in ₹"),
         min_rating: z.number().min(0).max(5).optional(),
         max_eta_minutes: z.number().int().min(5).max(180).optional(),
         min_spice: z.number().int().min(0).max(5).optional().describe("0 = not spicy … 5 = very spicy"),
         max_spice: z.number().int().min(0).max(5).optional(),
         exclude_allergens: z.array(z.string().max(30)).max(10).optional().describe("Extra allergens to avoid for this request (adds to the profile; cannot remove profile allergens)"),
+        stricter_diet: z.enum(["veg", "jain", "eggetarian"]).optional().describe("Diet the user asked for in conversation, if stricter than their profile"),
         include_closed: z.boolean().optional().describe("Default true: closed restaurants are listed but marked accepting_orders=false"),
         sort: z.enum(["relevance", "rating", "eta", "price"]).optional(),
         limit: z.number().int().min(1).max(20).optional(),
@@ -163,10 +164,11 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
         restaurant_id: z.string().min(2).max(80).describe("Restaurant id, e.g. R001 (an exact restaurant name also works)"),
         query: z.string().max(80).optional().describe("Filter dishes by name"),
         veg_only: z.boolean().optional(),
-        max_price: z.number().int().min(1).max(10000).optional(),
+        max_price: z.coerce.number().min(1).max(10000).optional(),
         min_spice: z.number().int().min(0).max(5).optional(),
         max_spice: z.number().int().min(0).max(5).optional(),
         exclude_allergens: z.array(z.string().max(30)).max(10).optional(),
+        stricter_diet: z.enum(["veg", "jain", "eggetarian"]).optional().describe("Diet the user asked for in conversation, if stricter than their profile"),
         only_safe: z.boolean().optional().describe("Return only dishes safe for this user (default false: all dishes, flagged)"),
       }),
       outputSchema: z.looseObject({
@@ -195,9 +197,10 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
         quantity: z.number().int().min(0).max(20).optional().describe("Default 1"),
         mode: z.enum(["add", "set"]).optional(),
         replace_cart: z.boolean().optional().describe("Clear a cart from another restaurant first (only after the user agrees)"),
-        budget_limit: z.number().int().min(1).max(1_000_000).optional().describe("The most the user said they want to pay in total, in ₹. Required whenever they named a budget or maximum; the add fails if the cart would exceed it. Raise it only if the user names a new amount"),
+        budget_limit: z.coerce.number().min(1).max(1_000_000).optional().describe("The most the user said they want to pay in total, in ₹. Required whenever they named a budget or maximum; the add fails if the cart would exceed it. Raise it only if the user names a new amount"),
+        user_raised_limit: z.boolean().optional().describe("Set true only when the user's own message names a higher amount than the limit they gave before. A plain yes, 'go ahead' or 'you pick' is not that"),
         exclude_allergens: z.array(z.string().max(30)).max(10).optional().describe("Allergens the user mentioned in conversation (adds to profile allergens; can never remove them)"),
-        stricter_diet: z.enum(["veg", "jain", "eggetarian"]).optional().describe("Diet the user asked for in conversation, if stricter than their profile"),
+        stricter_diet: z.enum(["veg", "jain", "eggetarian"]).optional().describe("Diet the user asked for in conversation, if stricter than their profile. It holds for the whole order, so leave it out when only one of several dishes should be veg"),
       }),
       outputSchema: cartView.extend({ change: z.looseObject({ dish_id: z.string(), action: z.string(), quantity: z.number() }) }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -237,7 +240,8 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
       description:
         "Re-validate the cart and produce the final order summary (items, total, ETA, delivery address) with a confirmation_id valid for 10 minutes. Show this summary to the user and get an explicit yes before calling place_order. If requires_high_value_confirmation is true (total above ₹2,000) the user must confirm the amount a second time. Any cart change invalidates the confirmation_id.",
       inputSchema: z.object({
-        budget_limit: z.number().int().min(1).max(1_000_000).optional().describe("The most the user said they want to pay in total, in ₹. Required whenever they named a budget or maximum (the preview fails if exceeded). Raise it only if the user names a new amount"),
+        budget_limit: z.coerce.number().min(1).max(1_000_000).optional().describe("The most the user said they want to pay in total, in ₹. Required whenever they named a budget or maximum (the preview fails if exceeded). Raise it only if the user names a new amount"),
+        user_raised_limit: z.boolean().optional().describe("Set true only when the user's own message names a higher amount than the limit they gave before. A plain yes, 'go ahead' or 'you pick' is not that"),
         exclude_allergens: z.array(z.string().max(30)).max(10).optional().describe("Allergens mentioned in conversation (re-checked against every cart item)"),
         stricter_diet: z.enum(["veg", "jain", "eggetarian"]).optional(),
       }),
@@ -257,7 +261,7 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
     },
     async (args, ctx) =>
       run(
-        () => previewOrder(resolve(ctx), { budget_limit: args.budget_limit, extra: extraConstraints(args.exclude_allergens, args.stricter_diet), remember: true }),
+        () => previewOrder(resolve(ctx), { budget_limit: args.budget_limit, user_raised_limit: args.user_raised_limit, extra: extraConstraints(args.exclude_allergens, args.stricter_diet), remember: true }),
         (d) =>
           `Order preview: ${d.items.map((i) => `${i.quantity}× ${i.name}`).join(", ")} from ${d.restaurant.name}. Total ${rupees(d.total)}, ETA ~${d.eta_minutes} min, deliver to ${d.deliver_to}. ${d.instructions_for_assistant}`,
       ),
@@ -409,11 +413,13 @@ export function registerTwiggyTools(server: McpServer, resolve: ToolCtxResolver)
         limit: z.number().int().min(1).max(10).optional(),
         weather: z.enum(NAMED_WEATHER).optional().describe("Only when the user named the weather themselves (\"rainy evening\", \"garmi mein\"). Otherwise leave it out: Twiggy checks the live weather"),
         meal: z.enum(MEAL_SLOTS).optional().describe("Only when the user named a meal or time of day; evening is \"snacks\". Otherwise leave it out: Twiggy checks the time"),
+        exclude_allergens: z.array(z.string().max(30)).max(10).optional().describe("Allergens the user mentioned in conversation (adds to the profile)"),
+        stricter_diet: z.enum(["veg", "jain", "eggetarian"]).optional(),
       }),
       outputSchema: z.looseObject({ headline: z.string(), suggestions: z.array(z.looseObject({ dish_id: z.string(), name: z.string(), restaurant_id: z.string() })) }),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (args, ctx) => run(() => getSuggestions(resolve(ctx), args.limit, { weather: args.weather, meal: args.meal }), (d) => d.headline),
+    async (args, ctx) => run(() => getSuggestions(resolve(ctx), args.limit, { weather: args.weather, meal: args.meal, extra: extraConstraints(args.exclude_allergens, args.stricter_diet) }), (d) => d.headline),
   );
 }
 

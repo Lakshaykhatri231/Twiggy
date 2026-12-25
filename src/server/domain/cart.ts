@@ -2,13 +2,14 @@ import { createHash } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { db, type Tx } from "../db/client";
 import { cartItems, carts, dishes, groupMembers, groupOrders, type CartLimits } from "../db/schema";
-import type { Allergen } from "./allergens";
+import type { Allergen, Diet } from "./allergens";
 import { acceptingOrders, catalog, freshDish, type DishRow } from "./catalog";
 import {
   allergenWarnings,
   amountNeedsReconfirmation,
   checkDish,
   hostRulesForFriend,
+  stricterDiet,
   tighten,
   DELIVERY_RADIUS_KM,
   HIGH_VALUE_THRESHOLD,
@@ -116,6 +117,14 @@ export async function presentCart(profile: Profile, cart: CartRow | undefined, l
   const delivers = !r || deliversTo(profile, r);
   if (!delivers) warnings.push(`${r!.name} does not deliver to the saved address in ${profile.city}, so this cart can't be ordered.`);
   warnings.push(...allergenWarnings([...new Set([...profile.allergens, ...(cart?.said?.allergens ?? [])])]));
+  // Friends in a group order see this cart too, and what the host avoids is not theirs to know
+  if (cart && lines.length && !cart.groupId) {
+    const said = cart.said;
+    if (said.maxTotal != null && p.total > said.maxTotal) warnings.push(`Total ₹${p.total} is above the ₹${said.maxTotal} limit the user gave, so it can't be ordered like this. Take something out or pick something cheaper.`);
+    const c = tighten(profileConstraints(profile), said);
+    const unfit = lines.flatMap((l) => checkDish(toDishLike(l.dish), c).violations.slice(0, 1).map((v) => v.message));
+    if (unfit.length) warnings.push(`Already in the cart but not safe for this user: ${unfit.join(" ")} Tell them and offer to swap it; it can't be ordered.`);
+  }
   return {
     cart_id: cart?.id ?? null,
     empty: lines.length === 0,
@@ -169,6 +178,7 @@ export interface AddInput {
   mode?: "add" | "set";
   replace_cart?: boolean;
   budget_limit?: number;
+  user_raised_limit?: boolean;
 }
 
 export interface AddOptions {
@@ -187,11 +197,39 @@ export interface AddOptions {
   remember?: boolean;
 }
 
-/** A new amount replaces the old one. Allergies only add up. */
-export function withSaid(cart: Pick<CartRow, "said">, given: { budget_limit?: number; allergens?: Allergen[] }): CartLimits {
-  const allergens = [...new Set([...(cart.said.allergens ?? []), ...(given.allergens ?? [])])].sort();
-  const maxTotal = given.budget_limit ?? cart.said.maxTotal;
-  return { ...(maxTotal != null ? { maxTotal } : {}), ...(allergens.length ? { allergens } : {}) };
+/** An empty cart keeps its limits this long: enough to swap the only dish, not enough to surprise tomorrow's order. */
+const EMPTY_CART_KEEPS_MS = 60 * 60 * 1000;
+
+/** A new amount replaces the old one. Allergies and diets only add up. */
+export function withSaid(cart: Pick<CartRow, "said" | "restaurantId" | "updatedAt">, given: { budget_limit?: number; allergens?: Allergen[]; diet?: Diet }): CartLimits {
+  const before = cart.restaurantId || Date.now() - cart.updatedAt.getTime() < EMPTY_CART_KEEPS_MS ? cart.said : {};
+  const allergens = [...new Set([...(before.allergens ?? []), ...(given.allergens ?? [])])].sort();
+  const maxTotal = given.budget_limit ?? before.maxTotal;
+  const diet = before.diet && given.diet ? stricterDiet(before.diet, given.diet) : (given.diet ?? before.diet);
+  return { ...(maxTotal != null ? { maxTotal } : {}), ...(allergens.length ? { allergens } : {}), ...(diet ? { diet } : {}) };
+}
+
+/**
+ * Written down in its own step, before the add or the bill is checked. A refusal must not lose what the user said,
+ * and an older bill must not go through after they named an allergy. The lock keeps two calls from overwriting each other.
+ */
+export async function rememberSaid(userId: string, given: { budget_limit?: number; user_raised_limit?: boolean; allergens?: Allergen[]; diet?: Diet }): Promise<CartLimits> {
+  const { said, refused } = await db.transaction(async (tx) => {
+    const cart = await lockActiveCart(tx, userId);
+    const limit = withSaid(cart, {}).maxTotal;
+    // An AI that was refused at ₹300 once passed ₹816 itself after the user's "you pick, go ahead"
+    const refused = limit != null && given.budget_limit != null && given.budget_limit > limit && !given.user_raised_limit ? limit : null;
+    const said = withSaid(cart, refused == null ? given : { ...given, budget_limit: undefined });
+    await tx.update(carts).set({ said, updatedAt: new Date() }).where(eq(carts.id, cart.id));
+    return { said, refused };
+  });
+  if (refused != null) {
+    throw new TwiggyError("BUDGET_EXCEEDED", `The user's limit for this order is ₹${refused}. It can't be raised to ₹${given.budget_limit} without them.`, {
+      suggestions: [`Stay within ₹${refused}, or ask the user for a new amount. "Yes", "go ahead" or "you pick" is not a new amount. Only if their own message names a higher amount, call again with user_raised_limit=true.`],
+      details: { budget_limit: refused },
+    });
+  }
+  return said;
 }
 
 export async function addToCart(ctx: Ctx, input: AddInput, opts: AddOptions = {}) {
@@ -203,6 +241,8 @@ export async function addToCart(ctx: Ctx, input: AddInput, opts: AddOptions = {}
     });
   }
   const ownerId = opts.cartOwnerId ?? ctx.userId;
+  const given = { budget_limit: input.budget_limit, user_raised_limit: input.user_raised_limit, allergens: opts.extra?.allergens, diet: opts.extra?.diet };
+  if (opts.remember && (given.budget_limit != null || given.allergens?.length || given.diet)) await rememberSaid(ownerId, given);
   const owner = await getProfile(ownerId);
   const found = await freshDish(input.dish_id.trim().toUpperCase());
   if (!found) {
@@ -247,6 +287,7 @@ export async function addToCart(ctx: Ctx, input: AddInput, opts: AddOptions = {}
       if (opts.friendsAnyDiet && !g.rows[0].friends_any_diet) throw new TwiggyError("DIET_CONFLICT", "The host just changed what friends can add. Look at the menu again.");
     }
     let lines = await cartLines(cart.id, tx);
+    const totalBefore = lines.length ? pricing(lines.reduce((s, l) => s + l.dish.price * l.quantity, 0)).total : 0;
     const memberId = opts.memberId ?? null;
 
     if (!removing && cart.restaurantId && cart.restaurantId !== restaurant.id && lines.length) {
@@ -275,11 +316,11 @@ export async function addToCart(ctx: Ctx, input: AddInput, opts: AddOptions = {}
 
     let said: CartLimits = {};
     if (opts.remember) {
-      said = withSaid(lines.length ? cart : { said: {} }, { budget_limit: input.budget_limit, allergens: opts.extra?.allergens });
-      const clash = removing ? undefined : checkDish(toDishLike(dish), { diet: "nonveg", allergens: said.allergens ?? [] }).violations[0];
+      said = withSaid(cart, given);
+      const clash = removing ? undefined : checkDish(toDishLike(dish), { diet: said.diet ?? "nonveg", allergens: said.allergens ?? [] }).violations[0];
       if (clash) {
-        throw new TwiggyError("ALLERGEN_CONFLICT", `${clash.message} The user asked to avoid it earlier for this cart.`, {
-          suggestions: ["Offer a dish without it. This holds until the cart is emptied or ordered."],
+        throw new TwiggyError(clash.code, `${clash.message} The user said this earlier for this order.`, {
+          suggestions: ["Offer a dish that fits. This holds for the whole order, also when dishes are swapped. Only a new, separate order starts fresh, after clear_cart."],
         });
       }
     }
@@ -308,9 +349,12 @@ export async function addToCart(ctx: Ctx, input: AddInput, opts: AddOptions = {}
     const after = await cartLines(cart.id, tx);
     const subtotal = after.reduce((s, l) => s + l.dish.price * l.quantity, 0);
     const limit = input.budget_limit ?? opts.extra?.maxTotal ?? said.maxTotal;
-    if (!removing && limit != null && pricing(subtotal).total > limit) {
+    // Going from five to three is on the way down to the limit, so it isn't refused
+    if (!removing && limit != null && pricing(subtotal).total > limit && pricing(subtotal).total >= totalBefore) {
       throw new TwiggyError("BUDGET_EXCEEDED", `Adding this would make the total ₹${pricing(subtotal).total}, above the user's limit of ₹${limit}.`, {
-        suggestions: ["Pick a cheaper dish or a smaller quantity, or ask the user to raise the limit. If they name a new amount, pass it as budget_limit."],
+        suggestions: [
+          `Stay within ₹${limit}: ${newQty > 1 ? `for ${newQty} of one dish, search again with max_price=${Math.floor(limit / newQty)}, or offer a smaller quantity` : "pick a cheaper dish"}. Don't raise the limit yourself: "go ahead" or "you pick" is not a new amount. Only if the user names a higher one, pass it as budget_limit with user_raised_limit=true.`,
+        ],
         details: { would_be_total: pricing(subtotal).total, budget_limit: limit },
       });
     }
@@ -319,7 +363,7 @@ export async function addToCart(ctx: Ctx, input: AddInput, opts: AddOptions = {}
       .set({
         version: sql`${carts.version} + 1`,
         restaurantId: after.length ? restaurant.id : cart.groupId ? cart.restaurantId : null,
-        ...(!after.length ? { said: {} } : opts.remember ? { said } : {}),
+        ...(opts.remember ? { said } : {}),
         updatedAt: new Date(),
       })
       .where(eq(carts.id, cart.id))

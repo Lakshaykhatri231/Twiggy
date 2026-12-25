@@ -343,13 +343,13 @@ const COOL_DISHES = [
 export const NAMED_WEATHER = ["rainy", "hot", "cold"] as const;
 
 /** `asked` is the weather or meal the user named ("a rainy evening"); without it, the weather outside and the time now decide. */
-export async function getSuggestions(ctx: Ctx, limit = 5, asked: { weather?: (typeof NAMED_WEATHER)[number]; meal?: MealSlot } = {}) {
+export async function getSuggestions(ctx: Ctx, limit = 5, asked: { weather?: (typeof NAMED_WEATHER)[number]; meal?: MealSlot; extra?: Partial<Constraints> } = {}) {
   const now = ctx.now ?? new Date();
   const profile = await getProfile(ctx.userId);
   const snap = await catalog();
   const slot = asked.meal ?? mealSlot(now);
   const weather = await cityWeather(profile.city as City);
-  const c = profileConstraints(profile);
+  const c = tighten(profileConstraints(profile), asked.extra);
 
   let theme = SLOT_DISHES[slot];
   let headline = `${slot[0].toUpperCase()}${slot.slice(1)} picks in ${profile.city}`;

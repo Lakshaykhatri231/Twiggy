@@ -15,7 +15,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import type { Allergen } from "../domain/allergens";
+import type { Allergen, Diet } from "../domain/allergens";
 import type { Schedule } from "../domain/simulator";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -153,6 +153,7 @@ export const dishes = pgTable(
 export interface CartLimits {
   maxTotal?: number;
   allergens?: Allergen[];
+  diet?: Diet;
 }
 
 export const carts = pgTable(
@@ -166,7 +167,7 @@ export const carts = pgTable(
     status: cartStatusEnum("status").notNull().default("active"),
     groupId: uuid("group_id"),
     version: integer("version").notNull().default(0),
-    /** what the user said to an outside app about this cart; kept until the cart is emptied or ordered */
+    /** what the user said to an outside app about this cart; kept through every swap until clear_cart or the order */
     said: jsonb("said").$type<CartLimits>().notNull().default({}),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),

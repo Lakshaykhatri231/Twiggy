@@ -59,6 +59,7 @@ const ALLERGEN_SYNONYMS: Record<string, Allergen[]> = dictionary({
   // shellfish
   shellfish: ["shellfish"], prawn: ["shellfish"], prawns: ["shellfish"], shrimp: ["shellfish"], shrimps: ["shellfish"],
   jhinga: ["shellfish"], jheenga: ["shellfish"], jhinge: ["shellfish"], jheenge: ["shellfish"], crab: ["shellfish"], crabs: ["shellfish"], kekda: ["shellfish"],
+  "shell fish": ["shellfish"], "cray fish": ["shellfish"], crayfish: ["shellfish"], crawfish: ["shellfish"], krill: ["shellfish"], scampi: ["shellfish"], langoustine: ["shellfish"],
   lobster: ["shellfish"], crustacean: ["shellfish"], crustaceans: ["shellfish"],
   // untracked
   fish: ["fish"], machli: ["fish"], machhli: ["fish"], machi: ["fish"], seafood: ["fish", "shellfish"],
@@ -136,27 +137,25 @@ export function normalizeAllergens(input: readonly string[] | undefined | null):
 } {
   const out = new Set<Allergen>();
   const unknown: string[] = [];
-  for (const raw of input ?? []) {
-    if (typeof raw !== "string") continue;
+  // "mushroom and peanut" is two answers: read as one, the mushroom would be dropped without a word
+  const parts = (input ?? []).flatMap((raw) => (typeof raw === "string" ? raw.replace(/^\s*n\/a\s*$/i, "none").split(/\s*(?:[,;/&+|]|\b(?:and|or|aur|ya)\b)\s*/i).map((part) => part || "-") : []));
+  for (const raw of parts) {
     const key = plainText(raw)
       .toLowerCase()
-      .trim()
-      .replace(/[-]/g, "_")
-      .replace(/[^a-z_ ]/g, "")
+      .replace(/[-_]/g, " ")
+      .replace(/[^a-z ]/g, "")
       .replace(/\s+/g, " ")
+      .trim()
       .replace(/^(no|without|allergic to|allergy to) /, "")
       .replace(/ (allergy|allergies|free)$/, "")
       .trim();
     // "none" is an answer; anything else we can't read must be refused, never dropped in silence
-    if (/^(none|no|nil|na|nothing|no_?allerg(y|ies)|allerg(y|ies)|koi nahi|nahi)$/.test(key)) continue;
-    if (!key.replace(/_/g, "")) {
+    if (/^(none|no|nil|na|nothing|no ?allerg(y|ies)|allerg(y|ies)|koi nahi|nahi)$/.test(key)) continue;
+    if (!key) {
       if (/[^\s\-_/.,]/.test(raw)) unknown.push(raw); // not just a dash
       continue;
     }
-    const direct = ALLERGEN_SET.has(key) ? [key as Allergen] : undefined;
-    const mapped =
-      direct ?? lookup(key) ?? ALLERGEN_SYNONYMS[key.replace(/_/g, " ")] ?? ALLERGEN_SYNONYMS[key.replace(/ /g, "")];
-    const hits = mapped ?? allergensIn(key);
+    const hits = lookup(key) ?? lookup(key.replace(/ /g, "")) ?? allergensIn(key);
     if (hits.length) hits.forEach((a) => out.add(a));
     else unknown.push(raw);
   }

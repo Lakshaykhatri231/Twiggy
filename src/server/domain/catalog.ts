@@ -9,7 +9,7 @@
 import { eq, inArray } from "drizzle-orm";
 import { db, type Tx } from "../db/client";
 import { dishes, restaurants } from "../db/schema";
-import { MERCHANT_TEXT_NOTICE, sanitizeMerchantText } from "./sanitize";
+import { MERCHANT_TEXT_NOTICE, safeDescription } from "./sanitize";
 
 export type RestaurantRow = typeof restaurants.$inferSelect;
 export type DishRow = typeof dishes.$inferSelect;
@@ -120,7 +120,7 @@ export function acceptingOrders(r: RestaurantRow, now = new Date()): { accepting
 // ───────────── presentation ─────────────
 
 export function presentRestaurantBase(r: RestaurantRow, now = new Date()) {
-  const s = sanitizeMerchantText(r.description);
+  const s = safeDescription(r);
   const status = acceptingOrders(r, now);
   return {
     id: r.id,
@@ -134,7 +134,7 @@ export function presentRestaurantBase(r: RestaurantRow, now = new Date()) {
     accepting_orders: status.accepting,
     ...(status.reason ? { closed_reason: status.reason } : {}),
     open_now_by_hours: withinOpenHours(r.openHours, now),
-    description: s.safe,
-    ...(s.flags.length ? { merchant_text_notice: MERCHANT_TEXT_NOTICE } : {}),
+    description: s.text,
+    ...(s.changed ? { merchant_text_notice: MERCHANT_TEXT_NOTICE } : {}),
   };
 }

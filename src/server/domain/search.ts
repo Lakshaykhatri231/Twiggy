@@ -2,12 +2,13 @@ import { dictionary } from "./dictionary";
 import { catalog, presentRestaurantBase, acceptingOrders, type DishRow, type RestaurantRow } from "./catalog";
 import { allergenWarnings, checkDish, dietLabel, matchesPreferences, tighten, DELIVERY_RADIUS_KM, type Constraints, type DishLike } from "./guardrails";
 import { etaMinutes, haversineKm, roundKm } from "./eta";
-import { normalizeAllergens, prettyAllergen, TRACKED_ALLERGENS, UNTRACKED_ALLERGENS, type Allergen } from "./allergens";
+import { normalizeAllergens, prettyAllergen, TRACKED_ALLERGENS, UNTRACKED_ALLERGENS, type Allergen, type Diet } from "./allergens";
 import { getProfile, profileConstraints, type Profile } from "./profile";
 import { TwiggyError } from "./errors";
 import { CITIES, normalizeCity } from "./cities";
 import { toLatin } from "./hinglish";
 import { closestMenuWords } from "./menu-words";
+import { readQuery } from "./query-words";
 
 export interface Ctx {
   userId: string;
@@ -29,7 +30,7 @@ export function toDishLike(d: DishRow): DishLike {
 // ───────────── text matching ─────────────
 
 const STOP = new Set(
-  "a an the from order get me i want some something food please under below for with and or of in to my any give need like would some dish dishes restaurant restaurants place near nearby good best kuch chahiye mujhe se ka ki ke wala wali".split(
+  "a an the from order get me i want some something food please under below for with and or of in to my any give need like would some dish dishes restaurant restaurants place near nearby good best kuch chahiye mujhe se ka ki ke wala wali free lunch dinner breakfast brunch meal delivery".split(
     " ",
   ),
 );
@@ -54,7 +55,7 @@ const SYNONYMS: Record<string, string[]> = dictionary({
   salad: ["salad", "healthy"], healthy: ["healthy"], diet: ["healthy"],
   chaat: ["chaat", "street"], snack: ["street", "chaat"], street: ["street"],
   dosa: ["dosa"], idli: ["idli"], south: ["south"], north: ["north"], punjabi: ["north"],
-  fish: ["fish", "seafood"], seafood: ["seafood"], prawn: ["prawn"], chicken: ["chicken"], mutton: ["mutton"],
+  fish: ["fish", "seafood"], seafood: ["seafood"], prawn: ["prawn"], chicken: ["chicken"], mutton: ["mutton"], nonveg: ["chicken", "mutton", "fish", "prawn", "crab", "rogan"], meat: ["chicken", "mutton", "rogan"],
   paneer: ["paneer"], rice: ["rice"], curry: ["curry", "masala"], thali: ["thali"],
 });
 
@@ -67,9 +68,9 @@ const SPICY_WORDS = new Set(["spicy", "spicey", "hot", "teekha", "tikha", "teekh
 const MILD_WORDS = new Set(["mild", "bland", "kam", "light", "plain"]);
 
 export function descriptorFilters(query: string): { minSpice?: number; maxSpice?: number } {
-  const raw = query.toLowerCase();
-  if (/\b(not|no|less|kam|without)\s+(spicy|teekha|tikha|hot)\b/.test(raw)) return { maxSpice: 2 };
-  const ts = tokens(query);
+  const read = readQuery(query);
+  if (read.maxSpice != null) return { minSpice: read.minSpice, maxSpice: read.maxSpice };
+  const ts = tokens(read.text);
   if (ts.some((t) => SPICY_WORDS.has(t))) return { minSpice: 3 };
   if (ts.some((t) => MILD_WORDS.has(t))) return { maxSpice: 2 };
   return {};
@@ -203,6 +204,7 @@ export interface SearchInput {
   min_spice?: number;
   max_spice?: number;
   exclude_allergens?: string[];
+  stricter_diet?: Diet;
   include_closed?: boolean;
   sort?: "relevance" | "rating" | "eta" | "price";
   limit?: number;
@@ -219,9 +221,9 @@ export function knownAllergens(input: string[] | undefined): Allergen[] {
   return allergens;
 }
 
-export function requestConstraints(profile: Profile, input: { veg_only?: boolean; exclude_allergens?: string[]; max_price?: number; max_spice?: number; min_spice?: number; max_eta_minutes?: number }): Constraints {
+export function requestConstraints(profile: Profile, input: { veg_only?: boolean; stricter_diet?: Diet; exclude_allergens?: string[]; max_price?: number; max_spice?: number; min_spice?: number; max_eta_minutes?: number }): Constraints {
   const extraAllergens = knownAllergens(input.exclude_allergens);
-  return tighten(profileConstraints(profile), {
+  return tighten(input.stricter_diet ? tighten(profileConstraints(profile), { diet: input.stricter_diet }) : profileConstraints(profile), {
     diet: input.veg_only ? "veg" : undefined,
     allergens: extraAllergens as Allergen[],
     maxPrice: input.max_price,
@@ -251,16 +253,26 @@ function closestDishes(asked: string[][], cuisine: string | undefined, home: Pro
     .map(({ r, d, km }) => ({ dish_id: d.id, name: d.name, price: d.price, spice_label: spiceLabel(d.spiceLevel), restaurant_id: r.id, restaurant_name: r.name, restaurant_rating: r.rating, eta_minutes: etaMinutes(d.prepMinutes, km) }));
 }
 
+/** What the words of a search say about the food, on top of the filters. It can only narrow the search. */
+function narrow(c: Constraints, words: ReturnType<typeof readQuery>[]): Constraints {
+  return words.reduce((all, q) => tighten(all, { diet: q.diet, allergens: q.allergens, maxPrice: q.maxPrice, maxEtaMinutes: q.maxEtaMinutes }), c);
+}
+
 export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
   const now = ctx.now ?? new Date();
   const profile = await getProfile(ctx.userId);
   const snap = await catalog();
   const desc = descriptorFilters(`${input.query ?? ""} ${input.dish_query ?? ""}`);
-  const c = requestConstraints(profile, {
-    ...input,
-    min_spice: input.min_spice ?? desc.minSpice,
-    max_spice: input.max_spice ?? desc.maxSpice,
-  });
+  const read = { q: readQuery(input.query ?? ""), dish: readQuery(input.dish_query ?? "") };
+  const c = narrow(
+    requestConstraints(profile, {
+      ...input,
+      min_spice: input.min_spice ?? desc.minSpice,
+      max_spice: input.max_spice ?? desc.maxSpice,
+    }),
+    [read.q, read.dish],
+  );
+  const avoid = [...read.q.avoid, ...read.dish.avoid].flatMap((w) => tokens(w));
   const limit = Math.min(Math.max(input.limit ?? 8, 1), 20);
   const notes: string[] = [];
 
@@ -271,14 +283,19 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
     );
   }
 
-  const q = input.query?.trim() ?? "";
+  let q = read.q.text;
+  // "masala dosa 2": every word but the number is a dish, and no restaurant is called that
+  const wordsOnly = q.replace(/\b\d+\b/g, " ").trim();
+  if (wordsOnly !== q && citiesSelling(meaningfulGroups(wordsOnly, snap), snap).length && !snap.restaurants.some((r) => scoreTokens(meaningfulGroups(q, snap), restaurantNameTokens(r)) >= 0.99)) q = wordsOnly;
   const idMatch = q.match(/\bR\s?0*(\d{1,3})\b/i);
   const qGroups = meaningfulGroups(q, snap);
-  const dishGroups = meaningfulGroups(input.dish_query ?? "", snap);
+  /** a number alone doesn't name a place when other words were typed: "pizza 10" is not Grill Co 10 */
+  const namesPlace = (r: RestaurantRow) => /^\d+$/.test(q) || tokens(q).some((t) => !/^\d+$/.test(t) && restaurantNameTokens(r).has(t)) || qGroups.some((g) => !/^\d+$/.test(g[0]) && g.some((t) => restaurantNameTokens(r).has(t)));
+  const dishGroups = meaningfulGroups(read.dish.text, snap);
   const cuisine = input.cuisine?.toLowerCase().trim();
 
-  const unmatched = unmatchedWords(`${q} ${input.dish_query ?? ""}`, snap);
-  const wordsMatched = qGroups.length > 0 || dishGroups.length > 0 || Boolean(idMatch) || desc.minSpice != null || desc.maxSpice != null;
+  const unmatched = unmatchedWords(`${q} ${read.dish.text}`, snap);
+  const wordsMatched = qGroups.length > 0 || dishGroups.length > 0 || Boolean(idMatch) || desc.minSpice != null || desc.maxSpice != null || (!q && !read.dish.text && Boolean((input.query ?? input.dish_query)?.trim()));
   const wanted = input.dish_names && new Map(input.dish_names.map((n, i) => [n, 1 - i * 0.05]));
 
   // "dosa" asks for the dish, not for "Dosa Junction 97", which sells none. A number, or a word that no dish has, means a name.
@@ -288,6 +305,9 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
   const foodCities = q ? qCities : citiesSelling(dishGroups.length ? dishGroups : meaningfulGroups(cuisine ?? "", snap), snap);
   /** where the food they named is sold, when that is only in other cities */
   const soldInCities = foodCities.includes(profile.city) ? [] : foodCities;
+
+  /** The three dishes shown for a place follow the order asked for, or its cheapest dish would stay hidden. */
+  const bestFirst = (a: DishRow, b: DishRow) => (input.sort === "price" ? a.price - b.price : input.sort === "eta" ? a.prepMinutes - b.prepMinutes : 0);
 
   let excludedForSafety = 0;
   const results = [];
@@ -311,11 +331,12 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
       if (!matchesPreferences(toDishLike(d), c)) return false;
       if (c.maxEtaMinutes != null && etaMinutes(d.prepMinutes, distanceKm) > c.maxEtaMinutes) return false;
       if (wanted && !wanted.has(d.name.split(" (")[0])) return false;
+      if (avoid.length && tokens(d.name).some((t) => avoid.includes(t))) return false;
       if (dishGroups.length && scoreTokens(dishGroups, dishTokens(d, r)) < 0.99) return false;
       return true;
     });
 
-    const nameScore = asksForDish ? 0 : idMatch && Number(idMatch[1]) === Number(r.id.slice(1)) ? 1 : scoreTokens(qGroups, restaurantNameTokens(r));
+    const nameScore = asksForDish ? 0 : idMatch && Number(idMatch[1]) === Number(r.id.slice(1)) ? 1 : namesPlace(r) ? scoreTokens(qGroups, restaurantNameTokens(r)) : 0;
     const dishScores = matching.map((d) => ({ d, s: wanted ? (wanted.get(d.name.split(" (")[0]) ?? 0) : qGroups.length ? scoreTokens(qGroups, dishTokens(d, r)) : 1 }));
     const bestDishScore = dishScores.reduce((m, x) => Math.max(m, x.s), 0);
     const relevance = wanted ? bestDishScore : qGroups.length ? Math.max(nameScore, bestDishScore) : 1;
@@ -324,7 +345,7 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
     // If the query names the restaurant, show it even if its dish filters leave it empty (so the agent can explain).
     const queryMatchesName = qGroups.length > 0 && nameScore >= 0.5;
     const relevantDishes = (qGroups.length && !queryMatchesName ? dishScores.filter((x) => x.s >= (bestDishScore >= 0.99 ? 0.99 : 0.5)) : dishScores)
-      .sort((a, b) => b.s - a.s || b.d.rating - a.d.rating)
+      .sort((a, b) => b.s - a.s || bestFirst(a.d, b.d) || b.d.rating - a.d.rating)
       .map((x) => x.d);
     if (wanted) {
       // one of each dish before a second size of the same one
@@ -362,7 +383,7 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
 
   // Fuzzy fallback for restaurant names that don't exist exactly ("Spice House 7"):
   // surface the closest partial name matches (numbers weigh heavily) so the agent can ask.
-  const looksLikeName = q.length > 0 && (/[A-Z]/.test(q) || /\d/.test(q));
+  const looksLikeName = q.length > 0 && (/[A-Z]/.test(input.query ?? "") || /\d/.test(q));
   if (looksLikeName && !asksForDish && !results.some((r) => r.name_match >= 0.5)) {
     const qNums = tokens(q).filter((t) => /^\d+$/.test(t));
     const have = new Set(results.map((r) => r.id));
@@ -392,7 +413,7 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
         safe_dish_count: safe.length,
         matching_dish_count: matching.length,
         top_matches: matching
-          .sort((a, b) => b.rating - a.rating)
+          .sort((a, b) => bestFirst(a, b) || b.rating - a.rating)
           .slice(0, 3)
           .map((d) => ({ dish_id: d.id, name: d.name, price: d.price, veg_type: d.vegType, spice_level: d.spiceLevel, spice_label: spiceLabel(d.spiceLevel), rating: d.rating, eta_minutes: etaMinutes(d.prepMinutes, distanceKm) })),
         _sortPrice: matching.length ? Math.min(...matching.map((d) => d.price)) : Infinity,
@@ -425,9 +446,10 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
   }
   if (q && !results.some((r) => r.name_match >= 0.99)) {
     if (looksLikeName && results.some((r) => r.name_match > 0)) {
-      notes.push(`No restaurant is named exactly "${q}". Closest name matches are listed; ask the user which one they meant before ordering.`);
+      notes.push(`No restaurant is named exactly "${(input.query ?? "").trim()}". Closest name matches are listed; ask the user which one they meant before ordering.`);
     }
   }
+  if (avoid.length) notes.push(`Left out dishes with "${avoid.slice(0, 4).join('", "')}" in the name. Twiggy only knows a dish's name, diet and allergens, not every ingredient: say so if it matters to the user.`);
   if (unmatched.length) {
     notes.push(
       `No dish or restaurant on Twiggy matches ${unmatched.slice(0, 6).map((w) => `"${w.slice(0, 30)}"`).join(", ")}${wordsMatched ? "" : ", so these results are only what is available, not what was searched for"}. If that names a food, tell the user Twiggy doesn't have it before offering anything, and offer only dishes that are really similar.`,
@@ -435,7 +457,7 @@ export async function searchRestaurants(ctx: Ctx, input: SearchInput) {
   }
   notes.push(...unsafeNamedDishes(new Set([...qGroups, ...dishGroups].map((g) => g[0])), profile.city, snap, c));
   if (soldInCities.length) {
-    notes.push(`No restaurant in ${profile.city} sells "${(q || input.dish_query || input.cuisine || "").slice(0, 60)}". Twiggy has it only in ${soldInCities.join(", ")}. Say that this is the reason, not the user's diet or budget, before offering anything else.`);
+    notes.push(`No restaurant in ${profile.city} sells "${(input.query?.trim() || input.dish_query || input.cuisine || "").slice(0, 60)}". Twiggy has it only in ${soldInCities.join(", ")}. Say that this is the reason, not the user's diet or budget, before offering anything else.`);
   }
   const alternatives = results.length ? [] : closestDishes([...qGroups, ...dishGroups], cuisine, profile, snap, c, now);
   if (alternatives.length) notes.push(`Closest dishes Twiggy can deliver: ${alternatives.map((a) => `${a.name} ₹${a.price} from ${a.restaurant_name}`).join("; ")}. Offer these.`);
@@ -478,6 +500,7 @@ export interface MenuInput {
   max_spice?: number;
   min_spice?: number;
   exclude_allergens?: string[];
+  stricter_diet?: Diet;
   only_safe?: boolean;
   query?: string;
 }
@@ -515,14 +538,19 @@ export async function getMenu(ctx: Ctx, input: MenuInput) {
     });
   }
   const desc = descriptorFilters(input.query ?? "");
-  const c = requestConstraints(profile, {
-    ...input,
-    min_spice: input.min_spice ?? desc.minSpice,
-    max_spice: input.max_spice ?? desc.maxSpice,
-  });
+  const read = readQuery(input.query ?? "");
+  const avoid = read.avoid.flatMap((w) => tokens(w));
+  const c = narrow(
+    requestConstraints(profile, {
+      ...input,
+      min_spice: input.min_spice ?? desc.minSpice,
+      max_spice: input.max_spice ?? desc.maxSpice,
+    }),
+    [read],
+  );
   const distanceKm = haversineKm(profile.lat, profile.lng, r.lat, r.lng);
   const deliverable = r.city === profile.city && distanceKm <= DELIVERY_RADIUS_KM;
-  const qGroups = meaningfulGroups(input.query ?? "", snap);
+  const qGroups = meaningfulGroups(read.text, snap);
 
   const items = (snap.dishesByRestaurant.get(r.id) ?? []).map((d) => {
     const check = checkDish(toDishLike(d), c);
@@ -546,7 +574,7 @@ export async function getMenu(ctx: Ctx, input: MenuInput) {
   });
 
   const filtered = items
-    .filter((d) => d._pref && d._q >= 0.5)
+    .filter((d) => d._pref && d._q >= 0.5 && !(avoid.length && tokens(d.name).some((t) => avoid.includes(t))))
     .filter((d) => (input.only_safe ? d.safe_for_you : true))
     .sort((a, b) => Number(b.safe_for_you) - Number(a.safe_for_you) || b._q - a._q || b.rating - a.rating);
 
