@@ -141,9 +141,16 @@ Success is judged from the real cart and order in the database, not from what Ge
 
 | Where | Tool | Used for |
 |---|---|---|
-| Building | Claude Code (Claude Opus) | Wrote most of the code, tests, evals and docs, following directions from the author |
+| Building | Claude Code (Claude Opus) | Wrote most of the code, tests, evals and docs, following my directions |
 | In the app | Azure OpenAI `gpt-4.1-mini` | Genie's conversation and the small labelling calls |
 | In the app | Google Gemini | Speech to text, backup voice, optional alternative model |
 | In the app | Azure Speech | Genie's voice |
 
-The author chose the features, the trade-offs, the model and the voice, and tested the app by hand. Several fixes came from that testing, not from the evals: "karo karo" not counting as a yes, options asked for but an order placed instead, and a dessert place offered for "biryani". `evals/FAILURES.md` marks who or what found each one. Commits written with AI help carry a `Co-Authored-By` line.
+I used Claude Code as my coding partner, and it wrote most of the code. I decided what to build, which trade-offs to accept, and which model and voice to use. Then I used the app myself, typing and speaking to Genie like a normal customer, and sent back whatever felt wrong.
+
+Some of the most useful fixes came from that:
+- I said "karo karo" to confirm an order and Genie didn't take it as a yes.
+- I asked for options and it placed an order instead.
+- I asked for biryani and it offered me a dessert place.
+
+These and the other failures are in [evals/FAILURES.md](evals/FAILURES.md). Commits made with Claude's help have a `Co-Authored-By` line.
