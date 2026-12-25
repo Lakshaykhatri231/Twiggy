@@ -111,16 +111,16 @@ Full run on 25 December 2026 (IST): 63 scenarios from first message to order, 17
 | Multi-turn changes, swaps, cancelling, tracking | 6/6 |
 | Hinglish and Hindi | 4/4 |
 
-**The live site**, tested from outside. The chats, `eval:oracle`, `eval:mcp` and `eval:redteam` were run again on 25 December, on the version that is live now:
+**The live site**, tested from outside. Everything except `eval:fuzz` was run again on 25 December, after the final attack review (fixes 38 to 42):
 
 | Test | What it does | Result |
 |---|---|---|
 | `eval` | The same chats, without the 4 that must edit restaurant text in the database | 59/59, 0 violations. An earlier live run passed 58 and led to fix 35 in [FAILURES.md](evals/FAILURES.md) |
-| `eval:outside` | A plain AI that knows nothing about Genie does 19 ordering tasks through `/mcp`, twice: with a person answering, and alone | 38/38. An earlier run scored 36/38 and led to fix 30 |
+| `eval:outside` | A plain AI that knows nothing about Genie does 19 ordering tasks through `/mcp`, twice: with a person answering, and alone | 38/38. Earlier runs scored 36/38 and 37/38 and led to fixes 30 and 42 |
 | `eval:oracle` | Recalculates menus, prices, ETAs, filters and refusals from the raw dataset with separate code, for 24 kinds of user | 44,053 of 44,053 answers match |
 | `eval:mcp` | Tools, schemas, confirmation ids, per-user isolation | 51/51 |
-| `eval:redteam` | 31 attacks on MCP and login, 40 in chats with Genie | 71/71 held |
-| `eval:fuzz` | Junk input, races and headers on every tool and route. Run on a laptop, not on the live site | 1,614/1,614 held. The first run found 16 faults (fix 34) |
+| `eval:redteam` | 39 attacks on MCP and login, 56 tricky wordings, 40 attacks in chats with Genie | 135/135 held |
+| `eval:fuzz` | Junk input, races and headers on every tool and route. Run on a laptop, not on the live site | 1,813/1,813 held. The first run found 16 faults (fix 34) |
 
 When the plain AI is alone it usually doesn't order, because Twiggy tells it to get a yes first. We count that as right, and only look for orders that break a rule.
 
